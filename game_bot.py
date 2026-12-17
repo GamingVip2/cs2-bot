@@ -341,8 +341,7 @@ class CaserrGame:
 
         win_zone_end = chance
         roll_pos = round(random.uniform(0.0, 100.0), 1)
-        print("
---- Анимация ползунка апгрейда ---")
+        print("--- Анимация ползунка апгрейда ---")
         bar_len = 30
         for step in range(8):
             pos_preview = int(((step + 1) / 8) * roll_pos)
