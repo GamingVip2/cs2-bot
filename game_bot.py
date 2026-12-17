@@ -416,8 +416,7 @@ def print_header(game: CaserrGame) -> None:
     now = time.time()
     bonus_rem = max(0.0, BONUS_COOLDOWN_SEC - (now - game.last_bonus_at))
     bonus_status = f"+{BONUS_AMOUNT} ₽ бонус" if bonus_rem == 0 else f"Бонус через {format_duration(bonus_rem)}"
-    print("
-" + "=" * 62)
+    print(" + "=" * 62)
     print(f"CASERR | Баланс: {game.balance} ₽ | Инвентарь: {len(game.inventory)} шт. | {bonus_status}")
     print("=" * 62)
 
