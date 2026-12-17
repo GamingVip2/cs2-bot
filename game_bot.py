@@ -3,6 +3,7 @@ import json
 import logging
 import os
 import random
+import string
 import time
 import aiohttp
 from aiohttp import web
@@ -56,29 +57,14 @@ def normalize_db(raw: dict) -> dict:
             if isinstance(v, dict):
                 users[str(k)] = v
     for k, v in raw.items():
-        if k != "users" and isinstance(v, dict):
+        if k not in ("users", "_promo", "_live_feed") and isinstance(v, dict):
             users[str(k)] = v
     return users
 
 
-DB = normalize_db(load_json_safe(DB_FILE, {}))
+RAW_DB = load_json_safe(DB_FILE, {})
+DB = normalize_db(RAW_DB)
 IMAGE_CACHE = {str(k).lower(): v for k, v in load_json_safe(CACHE_FILE, {}).items() if isinstance(v, str) and v.startswith("http")}
-
-
-def get_user(uid) -> dict:
-    key = str(uid)
-    if key not in DB:
-        DB[key] = {
-            "balance": 500.0,
-            "inventory": [],
-            "last_bonus": 0,
-        }
-        save_json_atomic(DB_FILE, DB)
-    u = DB[key]
-    u.setdefault("balance", 500.0)
-    u.setdefault("inventory", [])
-    u.setdefault("last_bonus", 0)
-    return u
 
 
 def get_skin_image(name: str) -> str:
@@ -86,6 +72,43 @@ def get_skin_image(name: str) -> str:
         return DEFAULT_IMG
     img = IMAGE_CACHE.get(name.strip().lower())
     return img if (isinstance(img, str) and img.startswith("http")) else DEFAULT_IMG
+
+
+def generate_promo_code() -> str:
+    length = random.randint(4, 5)
+    alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+    return "".join(random.choice(alphabet) for _ in range(length))
+
+
+PROMO_STATE = RAW_DB.get("_promo") if isinstance(RAW_DB.get("_promo"), dict) else {}
+if not PROMO_STATE.get("code") or int(PROMO_STATE.get("expires_at", 0)) <= int(time.time()):
+    PROMO_STATE = {
+        "code": generate_promo_code(),
+        "bonus": 150.0,
+        "expires_at": int(time.time()) + 600,
+        "used_by": [],
+    }
+
+
+def ensure_promo_active() -> dict:
+    global PROMO_STATE
+    now = int(time.time())
+    if not PROMO_STATE.get("code") or int(PROMO_STATE.get("expires_at", 0)) <= now:
+        PROMO_STATE = {
+            "code": generate_promo_code(),
+            "bonus": random.choice([100.0, 150.0, 200.0, 250.0]),
+            "expires_at": now + 600,
+            "used_by": [],
+        }
+        persist_all()
+    return PROMO_STATE
+
+
+def persist_all() -> None:
+    payload = dict(DB)
+    payload["_promo"] = PROMO_STATE
+    payload["_live_feed"] = LIVE_FEED[:40]
+    save_json_atomic(DB_FILE, payload)
 
 
 MODES_INFO = {
@@ -229,6 +252,96 @@ UPGRADE_POOL = [
     {"name": "Sport Gloves | Pandora's Box", "rarity": "knife", "price": 7500},
 ]
 
+DEMO_PLAYERS = ["Artur_CS", "Kira99", "Vortex", "Nikita_P", "ShadowDrop", "M4_King", "Zxc_Pro", "Lera_K"]
+
+
+def build_seed_live_feed() -> list:
+    items = []
+    for idx in range(14):
+        c = random.choice(CASES)
+        it = random.choice(c["items"])
+        items.append({
+            "id": f"seed_{idx}_{random.randint(100, 999)}",
+            "player": random.choice(DEMO_PLAYERS),
+            "name": it["name"],
+            "rarity": it["rarity"],
+            "price": round(float(it["price"]), 2),
+            "image": get_skin_image(it["name"]),
+            "case_id": c["id"],
+            "case_name": c["name"],
+            "ts": int(time.time()) - idx * 25,
+        })
+    return items
+
+
+LIVE_FEED = RAW_DB.get("_live_feed") if isinstance(RAW_DB.get("_live_feed"), list) and RAW_DB.get("_live_feed") else build_seed_live_feed()
+
+
+def push_live_drop(player: str, name: str, rarity: str, price: float, case_id: str, case_name: str) -> None:
+    LIVE_FEED.insert(0, {
+        "id": f"drop_{int(time.time() * 1000)}_{random.randint(100, 999)}",
+        "player": player,
+        "name": name,
+        "rarity": rarity,
+        "price": round(float(price), 2),
+        "image": get_skin_image(name),
+        "case_id": case_id,
+        "case_name": case_name,
+        "ts": int(time.time()),
+    })
+    del LIVE_FEED[40:]
+
+
+def get_user(uid) -> dict:
+    key = str(uid)
+    if key not in DB:
+        DB[key] = {
+            "nickname": f"Player_{key[-4:]}" if len(key) >= 4 else f"Player_{key}",
+            "balance": 500.0,
+            "inventory": [],
+            "last_bonus": 0,
+            "trade_url": "",
+            "email": "",
+            "stats": {
+                "opened_cases": 0,
+                "upgrades_count": 0,
+                "contracts_count": 0,
+                "withdrawn_count": 0,
+                "withdrawn_sum": 0.0,
+                "best_drop": None,
+            },
+        }
+        persist_all()
+    u = DB[key]
+    u.setdefault("nickname", f"Player_{key[-4:]}" if len(key) >= 4 else f"Player_{key}")
+    u.setdefault("balance", 500.0)
+    u.setdefault("inventory", [])
+    u.setdefault("last_bonus", 0)
+    u.setdefault("trade_url", "")
+    u.setdefault("email", "")
+    st = u.setdefault("stats", {})
+    st.setdefault("opened_cases", 0)
+    st.setdefault("upgrades_count", 0)
+    st.setdefault("contracts_count", 0)
+    st.setdefault("withdrawn_count", 0)
+    st.setdefault("withdrawn_sum", 0.0)
+    st.setdefault("best_drop", None)
+    return u
+
+
+def register_best_drop(user: dict, item: dict, source_label: str) -> None:
+    st = user["stats"]
+    current_best = st.get("best_drop")
+    price = float(item.get("price", 0))
+    if not current_best or price >= float(current_best.get("price", 0)):
+        st["best_drop"] = {
+            "name": item.get("name"),
+            "rarity": item.get("rarity"),
+            "price": round(price, 2),
+            "image": get_skin_image(item.get("name", "")),
+            "source": source_label,
+        }
+
 
 def get_enriched_cases() -> list:
     result = []
@@ -263,6 +376,9 @@ async def background_fetch_images() -> None:
                 updated += 1
         if updated:
             save_json_atomic(CACHE_FILE, IMAGE_CACHE)
+            for entry in LIVE_FEED:
+                entry["image"] = get_skin_image(entry.get("name", ""))
+            persist_all()
             logging.info("Добавлено картинок в кэш: %s", updated)
     except Exception as e:
         logging.warning("Не удалось обновить кэш картинок: %s", e)
@@ -279,13 +395,15 @@ def pick_weighted(items: list) -> dict:
     return items[-1]
 
 
-def make_item_instance(name: str, rarity: str, price: float, salt: int = 0) -> dict:
+def make_item_instance(name: str, rarity: str, price: float, source_case_id: str = "", source_case_name: str = "", salt: int = 0) -> dict:
     return {
         "id": f"{int(time.time() * 1000)}_{salt}_{random.randint(100, 999)}",
         "name": name,
         "rarity": rarity,
         "price": round(float(price), 2),
         "image": get_skin_image(name),
+        "case_id": source_case_id,
+        "case_name": source_case_name,
     }
 
 
@@ -298,20 +416,94 @@ async def handle_index(request: web.Request) -> web.Response:
 async def handle_state(request: web.Request) -> web.Response:
     uid = request.query.get("uid", "guest")
     user = get_user(uid)
+    promo = ensure_promo_active()
     return web.json_response({
         "uid": str(uid),
+        "nickname": user["nickname"],
         "balance": round(float(user["balance"]), 2),
         "inventory": user["inventory"],
         "last_bonus": user["last_bonus"],
+        "trade_url": user["trade_url"],
+        "email": user["email"],
+        "stats": user["stats"],
         "cases": get_enriched_cases(),
         "upgrade_pool": get_enriched_upgrade_pool(),
         "modes": MODES_INFO,
+        "promo": {
+            "code": promo["code"],
+            "bonus": promo["bonus"],
+            "expires_at": promo["expires_at"],
+            "already_used": str(uid) in promo.get("used_by", []),
+        },
+        "live_feed": LIVE_FEED[:25],
+    })
+
+
+async def handle_live_feed(request: web.Request) -> web.Response:
+    if random.random() < 0.65:
+        c = random.choice(CASES)
+        it = random.choice(c["items"])
+        push_live_drop(random.choice(DEMO_PLAYERS), it["name"], it["rarity"], it["price"], c["id"], c["name"])
+        persist_all()
+    return web.json_response({"live_feed": LIVE_FEED[:25]})
+
+
+async def handle_promo(request: web.Request) -> web.Response:
+    data = await request.json()
+    uid = str(data.get("uid", "guest"))
+    code_input = str(data.get("code") or "").strip().upper()
+    user = get_user(uid)
+    promo = ensure_promo_active()
+
+    if not code_input:
+        return web.json_response({"error": "Введи промокод"}, status=400)
+    if code_input != str(promo["code"]).upper():
+        return web.json_response({"error": "Неверный или устаревший промокод"}, status=400)
+    if uid in promo.get("used_by", []):
+        return web.json_response({"error": "Ты уже активировал этот промокод"}, status=400)
+
+    bonus = float(promo.get("bonus", 150.0))
+    promo.setdefault("used_by", []).append(uid)
+    user["balance"] = round(float(user["balance"]) + bonus, 2)
+    persist_all()
+
+    return web.json_response({
+        "ok": True,
+        "bonus": bonus,
+        "balance": user["balance"],
+        "promo": {
+            "code": promo["code"],
+            "bonus": promo["bonus"],
+            "expires_at": promo["expires_at"],
+            "already_used": True,
+        },
+    })
+
+
+async def handle_profile(request: web.Request) -> web.Response:
+    data = await request.json()
+    uid = str(data.get("uid", "guest"))
+    user = get_user(uid)
+    if "trade_url" in data:
+        user["trade_url"] = str(data.get("trade_url") or "").strip()[:240]
+    if "email" in data:
+        user["email"] = str(data.get("email") or "").strip()[:120]
+    if "nickname" in data and str(data.get("nickname") or "").strip():
+        user["nickname"] = str(data.get("nickname") or "").strip()[:32]
+    persist_all()
+    return web.json_response({
+        "ok": True,
+        "nickname": user["nickname"],
+        "trade_url": user["trade_url"],
+        "email": user["email"],
+        "stats": user["stats"],
     })
 
 
 async def handle_open(request: web.Request) -> web.Response:
     data = await request.json()
     uid = str(data.get("uid", "guest"))
+    nickname = str(data.get("nickname") or "").strip()
     case_id = data.get("case_id")
     mode = str(data.get("mode") or "default").strip().lower()
     is_sandbox = mode == "sandbox"
@@ -323,6 +515,9 @@ async def handle_open(request: web.Request) -> web.Response:
     count = max(1, min(10, count))
 
     user = get_user(uid)
+    if nickname:
+        user["nickname"] = nickname[:32]
+
     case = next((c for c in CASES if c["id"] == case_id), None)
     if not case:
         return web.json_response({"error": "Кейс не найден"}, status=400)
@@ -333,15 +528,25 @@ async def handle_open(request: web.Request) -> web.Response:
 
     if not is_sandbox:
         user["balance"] = round(float(user["balance"]) - total_cost, 2)
+        user["stats"]["opened_cases"] = int(user["stats"].get("opened_cases", 0)) + count
 
     drops = []
     roulettes = []
     for idx in range(count):
         won = pick_weighted(case["items"])
-        drop = make_item_instance(won["name"], won["rarity"], won["price"], salt=idx)
+        drop = make_item_instance(
+            won["name"],
+            won["rarity"],
+            won["price"],
+            source_case_id=case["id"],
+            source_case_name=case["name"],
+            salt=idx,
+        )
         drops.append(drop)
         if not is_sandbox:
             user["inventory"].append(drop)
+            register_best_drop(user, drop, case["name"])
+            push_live_drop(user["nickname"], drop["name"], drop["rarity"], drop["price"], case["id"], case["name"])
 
         reel = []
         for _ in range(30):
@@ -356,7 +561,7 @@ async def handle_open(request: web.Request) -> web.Response:
         roulettes.append(reel)
 
     if not is_sandbox:
-        save_json_atomic(DB_FILE, DB)
+        persist_all()
 
     return web.json_response({
         "balance": user["balance"],
@@ -365,6 +570,8 @@ async def handle_open(request: web.Request) -> web.Response:
         "roulette": roulettes[0],
         "roulettes": roulettes,
         "inventory": user["inventory"],
+        "stats": user["stats"],
+        "live_feed": LIVE_FEED[:25],
         "sandbox": is_sandbox,
         "count": count,
         "total_cost": total_cost,
@@ -392,6 +599,7 @@ async def handle_upgrade(request: web.Request) -> web.Response:
 
     source_item = user["inventory"].pop(idx)
     user["balance"] = round(float(user["balance"]) - extra_cash, 2)
+    user["stats"]["upgrades_count"] = int(user["stats"].get("upgrades_count", 0)) + 1
 
     input_value = float(source_item.get("price", 0)) + extra_cash
     target_price = max(1.0, float(target["price"]))
@@ -403,10 +611,25 @@ async def handle_upgrade(request: web.Request) -> web.Response:
 
     won_item = None
     if success:
-        won_item = make_item_instance(target["name"], target["rarity"], target["price"])
+        won_item = make_item_instance(
+            target["name"],
+            target["rarity"],
+            target["price"],
+            source_case_id=source_item.get("case_id", "starter"),
+            source_case_name=source_item.get("case_name", "Апгрейд"),
+        )
         user["inventory"].append(won_item)
+        register_best_drop(user, won_item, "Апгрейд")
+        push_live_drop(
+            user["nickname"],
+            won_item["name"],
+            won_item["rarity"],
+            won_item["price"],
+            won_item["case_id"] or "starter",
+            "Апгрейд",
+        )
 
-    save_json_atomic(DB_FILE, DB)
+    persist_all()
     return web.json_response({
         "success": success,
         "chance": chance,
@@ -414,6 +637,8 @@ async def handle_upgrade(request: web.Request) -> web.Response:
         "won_item": won_item,
         "balance": user["balance"],
         "inventory": user["inventory"],
+        "stats": user["stats"],
+        "live_feed": LIVE_FEED[:25],
     })
 
 
@@ -445,19 +670,24 @@ async def handle_contract(request: web.Request) -> web.Response:
             new_inv.append(it)
 
     user["inventory"] = new_inv
+    user["stats"]["contracts_count"] = int(user["stats"].get("contracts_count", 0)) + 1
     multiplier = random.uniform(0.5, 2.2)
     out_price = max(10.0, round(total_in * multiplier, 2))
 
     closest = min(UPGRADE_POOL, key=lambda x: abs(float(x["price"]) - out_price))
-    crafted = make_item_instance(closest["name"], closest["rarity"], out_price)
+    crafted = make_item_instance(closest["name"], closest["rarity"], out_price, source_case_id="starter", source_case_name="Контракт")
     user["inventory"].append(crafted)
-    save_json_atomic(DB_FILE, DB)
+    register_best_drop(user, crafted, "Контракт")
+    push_live_drop(user["nickname"], crafted["name"], crafted["rarity"], crafted["price"], "starter", "Контракт")
+    persist_all()
 
     return web.json_response({
         "crafted": crafted,
         "total_in": round(total_in, 2),
         "balance": user["balance"],
         "inventory": user["inventory"],
+        "stats": user["stats"],
+        "live_feed": LIVE_FEED[:25],
     })
 
 
@@ -471,7 +701,7 @@ async def handle_sell(request: web.Request) -> web.Response:
         return web.json_response({"error": "Предмет не найден"}, status=404)
     sold = user["inventory"].pop(idx)
     user["balance"] = round(float(user["balance"]) + float(sold.get("price", 0)), 2)
-    save_json_atomic(DB_FILE, DB)
+    persist_all()
     return web.json_response({"balance": user["balance"], "inventory": user["inventory"]})
 
 
@@ -482,7 +712,7 @@ async def handle_sell_all(request: web.Request) -> web.Response:
     total = sum(float(it.get("price", 0)) for it in user["inventory"])
     user["inventory"] = []
     user["balance"] = round(float(user["balance"]) + total, 2)
-    save_json_atomic(DB_FILE, DB)
+    persist_all()
     return web.json_response({"balance": user["balance"], "inventory": user["inventory"], "sold_sum": round(total, 2)})
 
 
@@ -497,7 +727,7 @@ async def handle_bonus(request: web.Request) -> web.Response:
         return web.json_response({"error": "Бонус ещё не готов", "left": left}, status=400)
     user["last_bonus"] = now
     user["balance"] = round(float(user["balance"]) + 200.0, 2)
-    save_json_atomic(DB_FILE, DB)
+    persist_all()
     return web.json_response({"balance": user["balance"], "last_bonus": user["last_bonus"]})
 
 
@@ -517,12 +747,15 @@ def create_web_app() -> web.Application:
     app = web.Application(middlewares=[cors_middleware])
     app.router.add_get("/", handle_index)
     app.router.add_get("/api/state", handle_state)
+    app.router.add_get("/api/live_feed", handle_live_feed)
     app.router.add_post("/api/open", handle_open)
     app.router.add_post("/api/upgrade", handle_upgrade)
     app.router.add_post("/api/contract", handle_contract)
     app.router.add_post("/api/sell", handle_sell)
     app.router.add_post("/api/sell_all", handle_sell_all)
     app.router.add_post("/api/bonus", handle_bonus)
+    app.router.add_post("/api/promo", handle_promo)
+    app.router.add_post("/api/profile", handle_profile)
     return app
 
 
