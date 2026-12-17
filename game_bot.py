@@ -7,7 +7,15 @@ import time
 import aiohttp
 from aiohttp import web
 from aiogram import Bot, Dispatcher, Router, F
-from aiogram.types import Message, CallbackQuery, WebAppInfo, InlineKeyboardMarkup, InlineKeyboardButton, LabeledPrice, PreCheckoutQuery
+from aiogram.types import (
+    Message,
+    CallbackQuery,
+    WebAppInfo,
+    InlineKeyboardMarkup,
+    InlineKeyboardButton,
+    LabeledPrice,
+    PreCheckoutQuery,
+)
 from aiogram.filters import CommandStart
 
 logging.basicConfig(level=logging.INFO)
@@ -56,14 +64,18 @@ def normalize_db(raw: dict) -> dict:
             if isinstance(v, dict):
                 users[str(k)] = v
     for k, v in raw.items():
-        if k not in ("users", "_promo", "_live_feed") and isinstance(v, dict):
+        if k not in ("users", "_promo", "_live_feed", "_star_invoices") and isinstance(v, dict):
             users[str(k)] = v
     return users
 
 
 RAW_DB = load_json_safe(DB_FILE, {})
 DB = normalize_db(RAW_DB)
-IMAGE_CACHE = {str(k).lower(): v for k, v in load_json_safe(CACHE_FILE, {}).items() if isinstance(v, str) and v.startswith("http")}
+IMAGE_CACHE = {
+    str(k).lower(): v
+    for k, v in load_json_safe(CACHE_FILE, {}).items()
+    if isinstance(v, str) and v.startswith("http")
+}
 
 
 def get_skin_image(name: str) -> str:
@@ -104,12 +116,14 @@ def ensure_promo_active() -> dict:
 
 
 LIVE_FEED = RAW_DB.get("_live_feed") if isinstance(RAW_DB.get("_live_feed"), list) else []
+PENDING_STAR_INVOICES = RAW_DB.get("_star_invoices") if isinstance(RAW_DB.get("_star_invoices"), dict) else {}
 
 
 def persist_all() -> None:
     payload = dict(DB)
     payload["_promo"] = PROMO_STATE
     payload["_live_feed"] = LIVE_FEED[:40]
+    payload["_star_invoices"] = PENDING_STAR_INVOICES
     save_json_atomic(DB_FILE, payload)
 
 
@@ -395,6 +409,23 @@ def make_item_instance(name: str, rarity: str, price: float, source_case_id: str
     }
 
 
+def compute_stars_bonus_and_rub(uid: str, stars: int, code_input: str) -> tuple[float, int, float, str]:
+    promo = ensure_promo_active()
+    base_rub = round(float(stars * 50), 2)
+    bonus_pct = 0
+    applied_code = ""
+    clean_code = (code_input or "").strip().upper()
+    if clean_code:
+        if clean_code != str(promo["code"]).upper():
+            raise ValueError("Неверный или просроченный промокод")
+        if str(uid) in promo.get("used_by", []):
+            raise ValueError("Этот промокод уже активирован")
+        bonus_pct = int(promo.get("bonus_pct", 15))
+        applied_code = clean_code
+    added_rub = round(base_rub * (1.0 + bonus_pct / 100.0), 2)
+    return base_rub, bonus_pct, added_rub, applied_code
+
+
 async def handle_index(request: web.Request) -> web.Response:
     if os.path.exists("index.html"):
         return web.FileResponse("index.html")
@@ -455,7 +486,71 @@ async def handle_promo_check(request: web.Request) -> web.Response:
     })
 
 
+async def handle_stars_invoice_link(request: web.Request) -> web.Response:
+    """Создаёт реальный счёт в Telegram Stars (валюта XTR) через bot.create_invoice_link."""
+    data = await request.json()
+    uid = str(data.get("uid", "guest"))
+    tg_nick = str(data.get("username") or "")
+    code_input = str(data.get("code") or "").strip().upper()
+    try:
+        stars = int(data.get("stars", 0))
+    except (TypeError, ValueError):
+        stars = 0
+
+    if stars <= 0 or stars > 10000:
+        return web.json_response({"error": "Укажи количество звёзд от 1 до 10000"}, status=400)
+
+    try:
+        numeric_chat_id = int(uid)
+    except ValueError:
+        return web.json_response({"error": "Оплата через Telegram Stars доступна при открытии из Telegram-аккаунта"}, status=400)
+
+    get_user(uid, tg_nick)
+    try:
+        base_rub, bonus_pct, added_rub, applied_code = compute_stars_bonus_and_rub(uid, stars, code_input)
+    except ValueError as e:
+        return web.json_response({"error": str(e)}, status=400)
+
+    payload_id = f"star_{numeric_chat_id}_{int(time.time() * 1000)}_{random.randint(1000, 9999)}"
+    PENDING_STAR_INVOICES[payload_id] = {
+        "uid": str(numeric_chat_id),
+        "stars": stars,
+        "base_rub": base_rub,
+        "bonus_pct": bonus_pct,
+        "added_rub": added_rub,
+        "promo_code": applied_code,
+        "created_at": int(time.time()),
+        "paid": False,
+    }
+    persist_all()
+
+    title = f"Пополнение баланса: {added_rub:.0f} ₽"
+    desc_parts = [f"Оплата {stars} Telegram Stars (1 ★ = 50 ₽ = {base_rub:.0f} ₽)"]
+    if bonus_pct > 0:
+        desc_parts.append(f"Промокод {applied_code}: +{bonus_pct}% -> Итого {added_rub:.0f} ₽")
+
+    invoice_link = await bot.create_invoice_link(
+        title=title,
+        description=" • ".join(desc_parts),
+        payload=payload_id,
+        provider_token="",
+        currency="XTR",
+        prices=[LabeledPrice(label=f"{stars} ★ ({added_rub:.0f} ₽)", amount=stars)],
+    )
+
+    return web.json_response({
+        "ok": True,
+        "invoice_link": invoice_link,
+        "payload": payload_id,
+        "stars": stars,
+        "base_rub": base_rub,
+        "bonus_pct": bonus_pct,
+        "added_rub": added_rub,
+    })
+
+
 async def handle_stars_topup(request: web.Request) -> web.Response:
+    """Резервный endpoint прямого зачисления (если открыто вне Telegram Mini App)."""
     data = await request.json()
     uid = str(data.get("uid", "guest"))
     tg_nick = str(data.get("username") or "")
@@ -470,18 +565,14 @@ async def handle_stars_topup(request: web.Request) -> web.Response:
 
     user = get_user(uid, tg_nick)
     promo = ensure_promo_active()
-    base_rub = float(stars * 50)
-    bonus_pct = 0
+    try:
+        base_rub, bonus_pct, added_rub, applied_code = compute_stars_bonus_and_rub(uid, stars, code_input)
+    except ValueError as e:
+        return web.json_response({"error": str(e)}, status=400)
 
-    if code_input:
-        if code_input != str(promo["code"]).upper():
-            return web.json_response({"error": "Неверный или просроченный промокод"}, status=400)
-        if uid in promo.get("used_by", []):
-            return web.json_response({"error": "Этот промокод уже активирован"}, status=400)
-        bonus_pct = int(promo.get("bonus_pct", 15))
+    if applied_code:
         promo.setdefault("used_by", []).append(uid)
 
-    added_rub = round(base_rub * (1.0 + bonus_pct / 100.0), 2)
     user["balance"] = round(float(user["balance"]) + added_rub, 2)
     persist_all()
 
@@ -788,6 +879,7 @@ def create_web_app() -> web.Application:
     app.router.add_post("/api/sell_all", handle_sell_all)
     app.router.add_post("/api/bonus", handle_bonus)
     app.router.add_post("/api/promo_check", handle_promo_check)
+    app.router.add_post("/api/stars_invoice_link", handle_stars_invoice_link)
     app.router.add_post("/api/stars_topup", handle_stars_topup)
     app.router.add_post("/api/profile", handle_profile)
     return app
@@ -802,7 +894,6 @@ dp.include_router(router)
 START_TEXT = (
     "🔫 <b>CASERR</b>\n\n"
     "Крути кейсы и забирай редкий лут в мини-приложении.\n\n"
-    "💥 <b>Свежий дроп</b> — горячие кейсы с топовыми пушками\n"
     "🏆 <b>Ежедневный квест</b> — зашёл, выполнил условие, забрал бонус\n"
     "⏱ <b>Турбо-спин</b> — быстрые прокруты без лишних пауз (внутри кейса)\n"
     "🎲 <b>Ва-банк</b> — крупная ставка на жирный редкий вынос\n"
@@ -821,9 +912,45 @@ def build_start_keyboard(selected_mode: str | None = None) -> InlineKeyboardMark
             InlineKeyboardButton(text="🎲 Ва-банк", callback_data="mode:all_in"),
         ],
         [
+            InlineKeyboardButton(text="⭐ Пополнить за звёзды", callback_data="stars_menu"),
             InlineKeyboardButton(text="🧪 Песочница", callback_data="mode:sandbox"),
         ],
     ])
+
+
+async def send_stars_invoice_message(chat_id: int, stars: int, code_input: str = "") -> None:
+    try:
+        base_rub, bonus_pct, added_rub, applied_code = compute_stars_bonus_and_rub(str(chat_id), stars, code_input)
+    except ValueError as e:
+        await bot.send_message(chat_id, f"❌ Ошибка промокода: {e}")
+        return
+
+    payload_id = f"star_{chat_id}_{int(time.time() * 1000)}_{random.randint(1000, 9999)}"
+    PENDING_STAR_INVOICES[payload_id] = {
+        "uid": str(chat_id),
+        "stars": stars,
+        "base_rub": base_rub,
+        "bonus_pct": bonus_pct,
+        "added_rub": added_rub,
+        "promo_code": applied_code,
+        "created_at": int(time.time()),
+        "paid": False,
+    }
+    persist_all()
+
+    desc = f"Оплата {stars} ★ (1 ★ = 50 ₽ = {base_rub:.0f} ₽)"
+    if bonus_pct > 0:
+        desc += f" + промокод {applied_code} (+{bonus_pct}%) = {added_rub:.0f} ₽"
+
+    await bot.send_invoice(
+        chat_id=chat_id,
+        title=f"Пополнение баланса: {added_rub:.0f} ₽",
+        description=desc,
+        payload=payload_id,
+        provider_token="",
+        currency="XTR",
+        prices=[LabeledPrice(label=f"{stars} ★ ({added_rub:.0f} ₽)", amount=stars)],
+    )
 
 
 @router.message(CommandStart())
@@ -855,9 +982,77 @@ async def on_mode_callback(callback: CallbackQuery) -> None:
     await callback.answer()
 
 
+@router.callback_query(F.data == "stars_menu")
+async def on_stars_menu(callback: CallbackQuery) -> None:
+    kb = InlineKeyboardMarkup(inline_keyboard=[
+        [
+            InlineKeyboardButton(text="10 ★ (500 ₽)", callback_data="buy_stars:10"),
+            InlineKeyboardButton(text="25 ★ (1250 ₽)", callback_data="buy_stars:25"),
+        ],
+        [
+            InlineKeyboardButton(text="50 ★ (2500 ₽)", callback_data="buy_stars:50"),
+            InlineKeyboardButton(text="100 ★ (5000 ₽)", callback_data="buy_stars:100"),
+        ],
+    ])
+    await callback.message.answer(
+        "⭐ <b>Пополнение за Telegram Stars</b>\nКурс: <b>1 звезда = 50 ₽</b>. Выбери пакет:",
+        reply_markup=kb,
+        parse_mode="HTML",
+    )
+    await callback.answer()
+
+
+@router.callback_query(F.data.startswith("buy_stars:"))
+async def on_buy_stars_callback(callback: CallbackQuery) -> None:
+    stars_str = callback.data.split(":", 1)[1]
+    try:
+        stars = int(stars_str)
+    except ValueError:
+        await callback.answer("Некорректное число звёзд", show_alert=True)
+        return
+    await send_stars_invoice_message(callback.from_user.id, stars)
+    await callback.answer("Счёт на оплату звёздами отправлен")
+
+
 @router.pre_checkout_query()
 async def on_pre_checkout(pre_checkout_query: PreCheckoutQuery) -> None:
+    payload = pre_checkout_query.invoice_payload or ""
+    inv = PENDING_STAR_INVOICES.get(payload)
+    if not inv or inv.get("paid"):
+        await pre_checkout_query.answer(ok=False, error_message="Счёт не найден или уже оплачен.")
+        return
     await pre_checkout_query.answer(ok=True)
+
+
+@router.message(F.successful_payment)
+async def on_successful_payment(message: Message) -> None:
+    sp = message.successful_payment
+    payload = sp.invoice_payload or ""
+    inv = PENDING_STAR_INVOICES.get(payload)
+
+    uid = str(message.from_user.id)
+    tg_nick = message.from_user.username or message.from_user.first_name or ""
+    user = get_user(uid, tg_nick)
+
+    if inv and not inv.get("paid"):
+        inv["paid"] = True
+        added_rub = float(inv.get("added_rub", sp.total_amount * 50))
+        promo_code = inv.get("promo_code")
+        if promo_code:
+            promo = ensure_promo_active()
+            if str(promo.get("code", "")).upper() == str(promo_code).upper() and uid not in promo.get("used_by", []):
+                promo.setdefault("used_by", []).append(uid)
+    else:
+        added_rub = float(sp.total_amount * 50)
+
+    user["balance"] = round(float(user["balance"]) + added_rub, 2)
+    persist_all()
+
+    await message.answer(
+        f"✅ Оплата прошла! Зачислено <b>{added_rub:.0f} ₽</b> (списано {sp.total_amount} ★).\n"
+        f"Текущий баланс: <b>{user['balance']:.0f} ₽</b>",
+        parse_mode="HTML",
+    )
 
 
 async def main() -> None:
