@@ -516,8 +516,7 @@ def menu_inventory(game: CaserrGame) -> None:
 
 def menu_upgrade(game: CaserrGame) -> None:
     if not game.inventory:
-        print("
-Инвентарь пуст — нет предмета для апгрейда.")
+        print("Инвентарь пуст — нет предмета для апгрейда.")
         return
 
     print("--- Апгрейд (бегунок) ---")
@@ -561,8 +560,7 @@ def menu_upgrade(game: CaserrGame) -> None:
 
 def menu_contract(game: CaserrGame) -> None:
     if len(game.inventory) < 3:
-        print("
-Для контракта нужно минимум 3 предмета в инвентаре.")
+        print("Для контракта нужно минимум 3 предмета в инвентаре.")
         return
 
     print("--- Контракты обмена (от 3 до 10 предметов) ---")
