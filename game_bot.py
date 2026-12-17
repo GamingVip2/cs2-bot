@@ -62,7 +62,7 @@ def normalize_db(raw: dict) -> dict:
 
 
 DB = normalize_db(load_json_safe(DB_FILE, {}))
-IMAGE_CACHE = {str(k).lower(): v for k, v in load_json_safe(CACHE_FILE, {}).items() if isinstance(v, str)}
+IMAGE_CACHE = {str(k).lower(): v for k, v in load_json_safe(CACHE_FILE, {}).items() if isinstance(v, str) and v.startswith("http")}
 
 
 def get_user(uid) -> dict:
@@ -72,21 +72,20 @@ def get_user(uid) -> dict:
             "balance": 500.0,
             "inventory": [],
             "last_bonus": 0,
-            "quest_claimed": False,
         }
         save_json_atomic(DB_FILE, DB)
     u = DB[key]
     u.setdefault("balance", 500.0)
     u.setdefault("inventory", [])
     u.setdefault("last_bonus", 0)
-    u.setdefault("quest_claimed", False)
     return u
 
 
 def get_skin_image(name: str) -> str:
     if not name:
         return DEFAULT_IMG
-    return IMAGE_CACHE.get(name.strip().lower(), DEFAULT_IMG)
+    img = IMAGE_CACHE.get(name.strip().lower())
+    return img if (isinstance(img, str) and img.startswith("http")) else DEFAULT_IMG
 
 
 MODES_INFO = {
@@ -97,10 +96,6 @@ MODES_INFO = {
     "quest": {
         "title": "🏆 Ежедневный квест",
         "desc": "Зашёл, выполнил условие, забрал бонус — забери награду за активность.",
-    },
-    "turbo": {
-        "title": "⏱ Турбо-спин",
-        "desc": "Быстрые прокруты без лишних пауз — моментальный разгон барабана.",
     },
     "all_in": {
         "title": "🎲 Ва-банк",
@@ -166,7 +161,7 @@ CASES = [
     {
         "id": "awp_sniper",
         "name": "Снайперский кейс",
-        "tag": "turbo",
+        "tag": "fresh",
         "price": 500,
         "items": [
             {"name": "AWP | Atheris", "rarity": "classified", "price": 260, "chance": 35},
@@ -178,7 +173,7 @@ CASES = [
     {
         "id": "neon_night",
         "name": "Неоновый кейс",
-        "tag": "turbo",
+        "tag": "fresh",
         "price": 300,
         "items": [
             {"name": "USP-S | Neo-Noir", "rarity": "classified", "price": 210, "chance": 38},
@@ -263,7 +258,7 @@ async def background_fetch_images() -> None:
         for s in skins:
             name = (s.get("name") or "").strip().lower()
             img = s.get("image")
-            if name and img and name not in IMAGE_CACHE:
+            if name and isinstance(img, str) and img.startswith("http") and name not in IMAGE_CACHE:
                 IMAGE_CACHE[name] = img
                 updated += 1
         if updated:
@@ -284,9 +279,9 @@ def pick_weighted(items: list) -> dict:
     return items[-1]
 
 
-def make_item_instance(name: str, rarity: str, price: float) -> dict:
+def make_item_instance(name: str, rarity: str, price: float, salt: int = 0) -> dict:
     return {
-        "id": f"{int(time.time() * 1000)}_{random.randint(100, 999)}",
+        "id": f"{int(time.time() * 1000)}_{salt}_{random.randint(100, 999)}",
         "name": name,
         "rarity": rarity,
         "price": round(float(price), 2),
@@ -321,42 +316,58 @@ async def handle_open(request: web.Request) -> web.Response:
     mode = str(data.get("mode") or "default").strip().lower()
     is_sandbox = mode == "sandbox"
 
+    try:
+        count = int(data.get("count", 1))
+    except (TypeError, ValueError):
+        count = 1
+    count = max(1, min(10, count))
+
     user = get_user(uid)
     case = next((c for c in CASES if c["id"] == case_id), None)
     if not case:
         return web.json_response({"error": "Кейс не найден"}, status=400)
 
-    price = 0.0 if is_sandbox else float(case["price"])
-    if not is_sandbox and user["balance"] < price:
-        return web.json_response({"error": "Недостаточно средств"}, status=400)
+    total_cost = 0.0 if is_sandbox else round(float(case["price"]) * count, 2)
+    if not is_sandbox and float(user["balance"]) < total_cost:
+        return web.json_response({"error": f"Недостаточно средств (нужно ${total_cost:.2f})"}, status=400)
 
     if not is_sandbox:
-        user["balance"] = round(float(user["balance"]) - price, 2)
+        user["balance"] = round(float(user["balance"]) - total_cost, 2)
 
-    won = pick_weighted(case["items"])
-    drop = make_item_instance(won["name"], won["rarity"], won["price"])
+    drops = []
+    roulettes = []
+    for idx in range(count):
+        won = pick_weighted(case["items"])
+        drop = make_item_instance(won["name"], won["rarity"], won["price"], salt=idx)
+        drops.append(drop)
+        if not is_sandbox:
+            user["inventory"].append(drop)
+
+        reel = []
+        for _ in range(30):
+            it = pick_weighted(case["items"])
+            reel.append({
+                "name": it["name"],
+                "rarity": it["rarity"],
+                "price": it["price"],
+                "image": get_skin_image(it["name"]),
+            })
+        reel[24] = dict(drop)
+        roulettes.append(reel)
 
     if not is_sandbox:
-        user["inventory"].append(drop)
         save_json_atomic(DB_FILE, DB)
-
-    roulette = []
-    for _ in range(30):
-        it = pick_weighted(case["items"])
-        roulette.append({
-            "name": it["name"],
-            "rarity": it["rarity"],
-            "price": it["price"],
-            "image": get_skin_image(it["name"]),
-        })
-    roulette[24] = dict(drop)
 
     return web.json_response({
         "balance": user["balance"],
-        "drop": drop,
-        "roulette": roulette,
+        "drop": drops[0],
+        "drops": drops,
+        "roulette": roulettes[0],
+        "roulettes": roulettes,
         "inventory": user["inventory"],
         "sandbox": is_sandbox,
+        "count": count,
+        "total_cost": total_cost,
     })
 
 
@@ -526,7 +537,7 @@ START_TEXT = (
     "Крути кейсы и забирай редкий лут в мини-приложении.\n\n"
     "💥 <b>Свежий дроп</b> — горячие кейсы с топовыми пушками\n"
     "🏆 <b>Ежедневный квест</b> — зашёл, выполнил условие, забрал бонус\n"
-    "⏱ <b>Турбо-спин</b> — быстрые прокруты без лишних пауз\n"
+    "⏱ <b>Турбо-спин</b> — быстрые прокруты без лишних пауз (внутри кейса)\n"
     "🎲 <b>Ва-банк</b> — крупная ставка на жирный редкий вынос\n"
     "🧪 <b>Песочница</b> — покрутить и прицениться без лишнего риска\n\n"
     "Качай баланс, копи редкости и держи серию побед. Погнали!"
@@ -543,10 +554,7 @@ def build_start_keyboard(selected_mode: str | None = None) -> InlineKeyboardMark
             InlineKeyboardButton(text="🏆 Квест дня", callback_data="mode:quest"),
         ],
         [
-            InlineKeyboardButton(text="⏱ Турбо-спин", callback_data="mode:turbo"),
             InlineKeyboardButton(text="🎲 Ва-банк", callback_data="mode:all_in"),
-        ],
-        [
             InlineKeyboardButton(text="🧪 Песочница", callback_data="mode:sandbox"),
         ],
     ])
