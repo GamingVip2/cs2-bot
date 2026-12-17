@@ -24,9 +24,7 @@
       background: var(--card); padding: 12px 14px; border-radius: 12px; margin-bottom: 10px;
     }
     .balance { font-weight: 700; font-size: 16px; color: #7bed9f; }
-    .mode-bar {
-      display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px;
-    }
+    .mode-bar { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
     .mode-pill {
       background: var(--card); color: var(--muted); border: 1px solid #283246;
       border-radius: 999px; padding: 6px 10px; font-size: 12px; font-weight: 600; cursor: pointer;
@@ -39,7 +37,7 @@
       padding: 8px 12px; font-weight: 600; cursor: pointer;
     }
     .btn:disabled { opacity: 0.5; cursor: not-allowed; }
-    .btn-sec { background: var(--card-2); color: var(--text); }
+    .btn-sec { background: var(--card-2); color: var(--text); border: 1px solid #2e394d; }
     .btn-warn { background: var(--warn); color: #111; }
     .tabs { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin-bottom: 12px; }
     .tab {
@@ -55,25 +53,92 @@
       display: flex; flex-direction: column; justify-content: space-between; gap: 8px;
       border: 1px solid transparent;
     }
+    .item-card.case-card { cursor: pointer; transition: transform 0.12s ease, border-color 0.12s ease; }
+    .item-card.case-card:hover { transform: translateY(-2px); border-color: rgba(79, 140, 255, 0.45); }
     .item-card.selected { border-color: var(--accent); }
     .item-card img { width: 100%; height: 95px; object-fit: contain; background: var(--card-2); border-radius: 8px; }
     .name { font-size: 13px; font-weight: 600; }
     .price { font-size: 13px; color: #7bed9f; font-weight: 700; }
     .muted { color: var(--muted); font-size: 12px; }
-    .roulette-box {
-      background: var(--card); border-radius: 12px; padding: 12px; margin-bottom: 12px; overflow: hidden;
-    }
-    .roulette-track { display: flex; gap: 8px; transition: transform 2.2s cubic-bezier(0.12, 0.8, 0.2, 1); }
-    .roulette-track.turbo { transition: transform 0.75s cubic-bezier(0.15, 0.85, 0.25, 1) !important; }
-    .reel-card {
-      min-width: 110px; background: var(--card-2); border-radius: 8px; padding: 8px; text-align: center;
-    }
-    .reel-card img { width: 84px; height: 64px; object-fit: contain; }
     .status { background: var(--card); padding: 10px 12px; border-radius: 10px; margin-bottom: 12px; font-size: 14px; }
     select, input {
       width: 100%; padding: 9px; border-radius: 10px; border: 1px solid #2e394d;
       background: var(--card-2); color: var(--text); margin-bottom: 8px;
     }
+
+    /* Оверлей кейса поверх каталога */
+    .case-modal-backdrop {
+      position: fixed; inset: 0; background: rgba(6, 9, 14, 0.84);
+      backdrop-filter: blur(5px); z-index: 50; display: none;
+      align-items: flex-start; justify-content: center; padding: 12px; overflow-y: auto;
+    }
+    .case-modal-backdrop.open { display: flex; }
+    .case-modal {
+      width: 100%; max-width: 680px; background: var(--card); border: 1px solid #2c374b;
+      border-radius: 16px; padding: 14px; margin: auto 0;
+    }
+    .modal-head {
+      display: flex; justify-content: space-between; align-items: center; gap: 10px;
+      margin-bottom: 12px;
+    }
+    .modal-title { font-size: 17px; font-weight: 700; }
+    .controls-box {
+      background: var(--card-2); border-radius: 12px; padding: 10px; margin-bottom: 12px;
+      display: flex; flex-direction: column; gap: 10px;
+    }
+    .controls-row {
+      display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px;
+    }
+    .mult-group { display: flex; flex-wrap: wrap; gap: 5px; }
+    .mult-btn {
+      background: var(--card); color: var(--muted); border: 1px solid #303c52;
+      border-radius: 8px; padding: 5px 9px; font-size: 12px; font-weight: 700; cursor: pointer;
+    }
+    .mult-btn.active { background: var(--accent); color: #fff; border-color: var(--accent); }
+    .turbo-toggle {
+      display: inline-flex; align-items: center; gap: 7px; font-size: 13px; font-weight: 600;
+      cursor: pointer; user-select: none;
+    }
+    .turbo-toggle input { width: auto; margin: 0; cursor: pointer; }
+
+    .roulette-stage {
+      display: none; background: var(--bg); border: 1px solid #293346;
+      border-radius: 12px; padding: 10px; margin-bottom: 12px; overflow: hidden;
+    }
+    .roulette-stage.active { display: block; }
+    .roulette-track {
+      display: flex; gap: 8px; transition: transform 2.2s cubic-bezier(0.12, 0.8, 0.2, 1);
+    }
+    .roulette-track.turbo {
+      transition: transform 0.7s cubic-bezier(0.15, 0.85, 0.25, 1) !important;
+    }
+    .reel-card {
+      min-width: 108px; background: var(--card-2); border-radius: 8px; padding: 8px; text-align: center;
+      flex-shrink: 0;
+    }
+    .reel-card img { width: 82px; height: 60px; object-fit: contain; }
+
+    .drops-banner {
+      display: none; background: rgba(46, 204, 113, 0.12); border: 1px solid rgba(46, 204, 113, 0.35);
+      border-radius: 12px; padding: 10px; margin-bottom: 12px;
+    }
+    .drops-banner.active { display: block; }
+    .drops-list { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+    .drop-chip {
+      background: var(--card-2); border-radius: 8px; padding: 6px 8px; font-size: 12px;
+      display: flex; align-items: center; gap: 6px;
+    }
+    .drop-chip img { width: 36px; height: 28px; object-fit: contain; }
+
+    .contents-grid {
+      display: grid; grid-template-columns: repeat(auto-fill, minmax(125px, 1fr)); gap: 8px;
+      max-height: 280px; overflow-y: auto; padding-right: 2px;
+    }
+    .content-item {
+      background: var(--card-2); border-radius: 10px; padding: 8px; text-align: center;
+      display: flex; flex-direction: column; gap: 4px;
+    }
+    .content-item img { width: 100%; height: 64px; object-fit: contain; }
   </style>
 </head>
 <body>
@@ -89,7 +154,6 @@
     <button class="mode-pill active" data-mode="default" onclick="setMode('default')">🎰 Обычный</button>
     <button class="mode-pill" data-mode="fresh" onclick="setMode('fresh')">💥 Свежий дроп</button>
     <button class="mode-pill" data-mode="quest" onclick="setMode('quest')">🏆 Квест дня</button>
-    <button class="mode-pill" data-mode="turbo" onclick="setMode('turbo')">⏱ Турбо-спин</button>
     <button class="mode-pill" data-mode="all_in" onclick="setMode('all_in')">🎲 Ва-банк</button>
     <button class="mode-pill" data-mode="sandbox" onclick="setMode('sandbox')">🧪 Песочница</button>
   </div>
@@ -104,9 +168,6 @@
   </div>
 
   <div class="panel active" id="panel-cases">
-    <div class="roulette-box" id="rouletteBox" style="display:none;">
-      <div class="roulette-track" id="rouletteTrack"></div>
-    </div>
     <div class="grid" id="casesGrid"></div>
   </div>
 
@@ -137,12 +198,57 @@
     <div class="grid" id="invGrid"></div>
   </div>
 
+  <!-- Оверлей выбранного кейса поверх списка кейсов -->
+  <div class="case-modal-backdrop" id="caseModalBackdrop" onclick="handleBackdropClick(event)">
+    <div class="case-modal" onclick="event.stopPropagation()">
+      <div class="modal-head">
+        <div>
+          <div class="modal-title" id="modalCaseTitle">Кейс</div>
+          <div class="muted" id="modalCaseSubtitle">Состав и настройки прокрута</div>
+        </div>
+        <button class="btn btn-sec" onclick="closeCaseModal()">✕ Закрыть</button>
+      </div>
+
+      <div class="controls-box">
+        <div class="controls-row">
+          <span class="muted">Количество:</span>
+          <div class="mult-group" id="multGroup"></div>
+          <label class="turbo-toggle">
+            <input type="checkbox" id="modalTurboCheck" />
+            <span>⏱ Турбо-спин</span>
+          </label>
+        </div>
+
+        <div class="controls-row">
+          <div class="price" id="modalTotalPrice">$0.00</div>
+          <button class="btn" id="modalSpinBtn" onclick="spinSelectedCase()">Крутить кейс</button>
+        </div>
+      </div>
+
+      <!-- Рулетка появляется и крутится только по нажатию кнопки прокрута -->
+      <div class="roulette-stage" id="rouletteStage">
+        <div class="roulette-track" id="rouletteTrack"></div>
+      </div>
+
+      <!-- Результат дропа после прокрута -->
+      <div class="drops-banner" id="dropsBanner">
+        <div class="name" id="dropsBannerTitle">Выпавший дроп:</div>
+        <div class="drops-list" id="dropsList"></div>
+      </div>
+
+      <div class="muted" style="margin-bottom:6px;">Содержимое кейса:</div>
+      <div class="contents-grid" id="caseContentsGrid"></div>
+    </div>
+  </div>
+
   <script>
+    const FALLBACK_IMG = "https://community.cloudflare.steamstatic.com/economy/image/-9a81dlWLwJ2UUGcVs_nsVtzdOEdtWwKGZZLQHTxDZ7I56KU0Zwwo4NUX4oFJZEHLbXH5ApeO4YmlhxYQknCRvCo04DEVlxkKgpot7H1far1wsLWYS4_4N27iIGCwvLwOq7cqWdQ-sJ02rDH89ytjFHg_hY5aj73ctOQe1c4Zl6F-wK9w-3rg5Dp7ZvKyiFi7yEl5n_fzRaxnElSLrsx0q6J";
     const tg = window.Telegram && window.Telegram.WebApp;
     if (tg) { tg.ready(); tg.expand(); }
 
     const urlParams = new URLSearchParams(window.location.search);
-    const initialMode = urlParams.get("mode") || "default";
+    const rawMode = urlParams.get("mode") || "default";
+    const initialMode = rawMode === "turbo" ? "default" : rawMode;
 
     const API_BASE = window.location.origin;
     const UID = String((tg && tg.initDataUnsafe && tg.initDataUnsafe.user && tg.initDataUnsafe.user.id) || localStorage.getItem("cs2_demo_uid") || (() => {
@@ -154,6 +260,13 @@
     let state = { balance: 0, inventory: [], cases: [], upgrade_pool: [], last_bonus: 0, modes: {} };
     let currentMode = initialMode;
     let selectedContractIds = new Set();
+    let activeCaseId = null;
+    let spinCount = 1;
+    let isSpinning = false;
+
+    function safeImg(src) {
+      return (typeof src === "string" && src.startsWith("http")) ? src : FALLBACK_IMG;
+    }
 
     function setStatus(msg) {
       document.getElementById("statusBox").textContent = msg;
@@ -168,16 +281,15 @@
         setStatus("🏆 Режим «Ежедневный квест»: жми «Бонус +$200», чтобы забрать награду дня!");
       } else if (mode === "sandbox") {
         setStatus("🧪 Режим «Песочница»: крути кейсы бесплатно, баланс и инвентарь не меняются.");
-      } else if (mode === "turbo") {
-        setStatus("⏱ Режим «Турбо-спин»: ускоренная анимация прокрутки кейсов.");
       } else if (mode === "all_in") {
         setStatus("🎲 Режим «Ва-банк»: смотри кейсы с самым жирным лутом и ножами.");
       } else if (mode === "fresh") {
         setStatus("💥 Режим «Свежий дроп»: горячие подборки и свежие скины.");
       } else {
-        setStatus("🎰 CASERR готов к работе. Выбирай кейс или режим.");
+        setStatus("🎰 CASERR готов к работе. Нажми на кейс, чтобы посмотреть содержимое и крутить.");
       }
       renderAll();
+      if (activeCaseId) updateModalControls();
     }
 
     function switchTab(name, btn) {
@@ -199,29 +311,112 @@
       return data;
     }
 
-    function renderAll() {
-      document.getElementById("uidLabel").textContent = "CASERR • ID: " + UID;
-      document.getElementById("balanceLabel").textContent = "$" + Number(state.balance || 0).toFixed(2);
-
-      const casesGrid = document.getElementById("casesGrid");
-      casesGrid.innerHTML = "";
+    function getFilteredCases() {
       let list = state.cases || [];
       if (currentMode === "all_in") {
         list = [...list].sort((a, b) => Number(b.price) - Number(a.price));
       } else if (currentMode === "fresh") {
         list = [...list].sort((a, b) => (b.tag === "fresh" ? 1 : 0) - (a.tag === "fresh" ? 1 : 0));
       }
+      return list;
+    }
 
-      list.forEach(c => {
+    function getCaseById(caseId) {
+      return (state.cases || []).find(c => c.id === caseId) || null;
+    }
+
+    function renderMultButtons() {
+      const group = document.getElementById("multGroup");
+      group.innerHTML = "";
+      for (let n = 1; n <= 10; n++) {
+        const b = document.createElement("button");
+        b.type = "button";
+        b.className = "mult-btn" + (spinCount === n ? " active" : "");
+        b.textContent = `${n}x`;
+        b.onclick = () => {
+          if (isSpinning) return;
+          spinCount = n;
+          renderMultButtons();
+          updateModalControls();
+        };
+        group.appendChild(b);
+      }
+    }
+
+    function updateModalControls() {
+      const c = getCaseById(activeCaseId);
+      if (!c) return;
+      const total = Number(c.price || 0) * spinCount;
+      document.getElementById("modalTotalPrice").textContent =
+        currentMode === "sandbox" ? `FREE (${spinCount}x Тест)` : `Итого: $${total.toFixed(2)}`;
+      document.getElementById("modalSpinBtn").textContent =
+        spinCount > 1 ? `Открыть ${spinCount}x` : "Открыть кейс";
+      document.getElementById("modalSpinBtn").disabled = isSpinning;
+    }
+
+    function openCaseModal(caseId) {
+      const c = getCaseById(caseId);
+      if (!c) return;
+      activeCaseId = caseId;
+      isSpinning = false;
+
+      document.getElementById("modalCaseTitle").textContent = c.name;
+      document.getElementById("modalCaseSubtitle").textContent = `Цена за 1 шт.: $${Number(c.price).toFixed(2)} • Предметов: ${(c.items || []).length}`;
+
+      // Рулетка и баннер дропа скрыты до нажатия кнопки прокрута
+      document.getElementById("rouletteStage").classList.remove("active");
+      document.getElementById("rouletteTrack").innerHTML = "";
+      document.getElementById("dropsBanner").classList.remove("active");
+      document.getElementById("dropsList").innerHTML = "";
+
+      const contentsGrid = document.getElementById("caseContentsGrid");
+      contentsGrid.innerHTML = "";
+      (c.items || []).forEach(it => {
+        const el = document.createElement("div");
+        el.className = "content-item";
+        el.innerHTML = `
+          <img src="${safeImg(it.image)}" onerror="this.onerror=null;this.src='${FALLBACK_IMG}'" alt="${it.name}" />
+          <div class="name">${it.name}</div>
+          <div class="price">$${Number(it.price).toFixed(2)}</div>
+          <div class="muted">Шанс: ${it.chance}%</div>
+        `;
+        contentsGrid.appendChild(el);
+      });
+
+      renderMultButtons();
+      updateModalControls();
+      document.getElementById("caseModalBackdrop").classList.add("open");
+    }
+
+    function closeCaseModal() {
+      if (isSpinning) return;
+      activeCaseId = null;
+      document.getElementById("caseModalBackdrop").classList.remove("open");
+    }
+
+    function handleBackdropClick(e) {
+      if (e.target.id === "caseModalBackdrop") {
+        closeCaseModal();
+      }
+    }
+
+    function renderAll() {
+      document.getElementById("uidLabel").textContent = "CASERR • ID: " + UID;
+      document.getElementById("balanceLabel").textContent = "$" + Number(state.balance || 0).toFixed(2);
+
+      const casesGrid = document.getElementById("casesGrid");
+      casesGrid.innerHTML = "";
+      getFilteredCases().forEach(c => {
         const card = document.createElement("div");
-        card.className = "item-card";
-        const previewImg = (c.items && c.items[0] && c.items[0].image) || "";
+        card.className = "item-card case-card";
+        card.onclick = () => openCaseModal(c.id);
+        const previewImg = safeImg(c.items && c.items[0] && c.items[0].image);
         const priceText = currentMode === "sandbox" ? "FREE (Тест)" : `$${c.price}`;
         card.innerHTML = `
-          <img src="${previewImg}" alt="${c.name}" />
+          <img src="${previewImg}" onerror="this.onerror=null;this.src='${FALLBACK_IMG}'" alt="${c.name}" />
           <div class="name">${c.name}</div>
           <div class="price">${priceText}</div>
-          <button class="btn" onclick="openCase('${c.id}')">Открыть</button>
+          <button class="btn" type="button" onclick="event.stopPropagation(); openCaseModal('${c.id}')">Открыть</button>
         `;
         casesGrid.appendChild(card);
       });
@@ -232,10 +427,10 @@
         const card = document.createElement("div");
         card.className = "item-card";
         card.innerHTML = `
-          <img src="${it.image}" alt="${it.name}" />
+          <img src="${safeImg(it.image)}" onerror="this.onerror=null;this.src='${FALLBACK_IMG}'" alt="${it.name}" />
           <div class="name">${it.name}</div>
           <div class="price">$${Number(it.price).toFixed(2)}</div>
-          <button class="btn btn-sec" onclick="sellItem('${it.id}')">Продать</button>
+          <button class="btn btn-sec" type="button" onclick="sellItem('${it.id}')">Продать</button>
         `;
         invGrid.appendChild(card);
       });
@@ -271,7 +466,7 @@
           renderAll();
         };
         card.innerHTML = `
-          <img src="${it.image}" alt="${it.name}" />
+          <img src="${safeImg(it.image)}" onerror="this.onerror=null;this.src='${FALLBACK_IMG}'" alt="${it.name}" />
           <div class="name">${it.name}</div>
           <div class="price">$${Number(it.price).toFixed(2)}</div>
           <div class="muted">${isSel ? "Выбрано" : "Нажми для выбора"}</div>
@@ -289,34 +484,48 @@
       }
     }
 
-    async function openCase(caseId) {
-      try {
-        setStatus("Крутим барабан CASERR...");
-        const data = await api("/api/open", { case_id: caseId, mode: currentMode });
-        const box = document.getElementById("rouletteBox");
-        const track = document.getElementById("rouletteTrack");
-        const isTurbo = currentMode === "turbo";
+    async function spinSelectedCase() {
+      if (!activeCaseId || isSpinning) return;
+      const isTurbo = document.getElementById("modalTurboCheck").checked;
+      isSpinning = true;
+      updateModalControls();
 
-        box.style.display = "block";
+      try {
+        setStatus(`Открываем кейс (${spinCount}x)...`);
+        const data = await api("/api/open", {
+          case_id: activeCaseId,
+          mode: currentMode,
+          count: spinCount,
+        });
+
+        const stage = document.getElementById("rouletteStage");
+        const track = document.getElementById("rouletteTrack");
+        const banner = document.getElementById("dropsBanner");
+        const dropsList = document.getElementById("dropsList");
+
+        stage.classList.add("active");
+        banner.classList.remove("active");
+        dropsList.innerHTML = "";
+
         track.classList.toggle("turbo", isTurbo);
         track.style.transition = "none";
         track.style.transform = "translateX(0px)";
         track.innerHTML = "";
 
-        (data.roulette || []).forEach(it => {
+        const reelItems = data.roulette || [];
+        reelItems.forEach(it => {
           const el = document.createElement("div");
           el.className = "reel-card";
-          el.innerHTML = `<img src="${it.image}" /><div class="name">${it.name}</div><div class="price">$${it.price}</div>`;
+          el.innerHTML = `<img src="${safeImg(it.image)}" onerror="this.onerror=null;this.src='${FALLBACK_IMG}'" /><div class="name">${it.name}</div><div class="price">$${it.price}</div>`;
           track.appendChild(el);
         });
 
-        const animMs = isTurbo ? 750 : 2200;
-        const doneMs = isTurbo ? 820 : 2300;
+        const doneMs = isTurbo ? 780 : 2300;
 
         requestAnimationFrame(() => {
           requestAnimationFrame(() => {
             track.style.transition = isTurbo
-              ? "transform 0.75s cubic-bezier(0.15, 0.85, 0.25, 1)"
+              ? "transform 0.7s cubic-bezier(0.15, 0.85, 0.25, 1)"
               : "transform 2.2s cubic-bezier(0.12, 0.8, 0.2, 1)";
             track.style.transform = "translateX(-2400px)";
           });
@@ -326,10 +535,29 @@
           state.balance = data.balance;
           state.inventory = data.inventory;
           renderAll();
+
+          const drops = data.drops || (data.drop ? [data.drop] : []);
           const prefix = data.sandbox ? "[Песочница] " : "";
-          setStatus(`${prefix}Выпало: ${data.drop.name} ($${Number(data.drop.price).toFixed(2)})`);
+          banner.classList.add("active");
+          document.getElementById("dropsBannerTitle").textContent =
+            `${prefix}Выпало (${drops.length} шт.):`;
+
+          drops.forEach(d => {
+            const chip = document.createElement("div");
+            chip.className = "drop-chip";
+            chip.innerHTML = `<img src="${safeImg(d.image)}" onerror="this.onerror=null;this.src='${FALLBACK_IMG}'" /><span><b>${d.name}</b> ($${Number(d.price).toFixed(2)})</span>`;
+            dropsList.appendChild(chip);
+          });
+
+          const summary = drops.map(d => `${d.name} ($${Number(d.price).toFixed(2)})`).join(", ");
+          setStatus(`${prefix}Дроп: ${summary}`);
+
+          isSpinning = false;
+          updateModalControls();
         }, doneMs);
       } catch (e) {
+        isSpinning = false;
+        updateModalControls();
         setStatus("Ошибка: " + e.message);
       }
     }
