@@ -7,7 +7,7 @@
   <script src="https://telegram.org/js/telegram-web-app.js"></script>
   <style>
     :root {
-      --bg: #0f131a;
+      --bg: linear-gradient(160deg, #0f131a 0%, #141a24 100%);
       --card: #181e29;
       --card-2: #202837;
       --text: #eef2f7;
@@ -15,10 +15,10 @@
       --accent: #4f8cff;
       --ok: #2ecc71;
       --warn: #f39c12;
-      --bad: #e74c3c;
+      --shard: #56ccf2;
     }
     * { box-sizing: border-box; font-family: system-ui, -apple-system, sans-serif; }
-    body { margin: 0; background: var(--bg); color: var(--text); padding: 14px; }
+    body { margin: 0; background: var(--bg); min-height: 100vh; color: var(--text); padding: 14px; }
 
     @keyframes popIn {
       from { opacity: 0; transform: translateY(10px) scale(0.98); }
@@ -43,6 +43,7 @@
       font-weight: 800; font-size: 13px; color: #7bed9f; flex-shrink: 0;
     }
     .balance { font-weight: 700; font-size: 16px; color: #7bed9f; }
+    .shards-pill { font-size: 12px; font-weight: 700; color: var(--shard); margin-top: 2px; }
 
     .promo-banner {
       background: var(--card); border: 1px solid #2a374e; border-radius: 12px;
@@ -126,7 +127,7 @@
     .visual-slot img { width: 88px; height: 64px; object-fit: contain; margin: 0 auto 4px; display: block; }
 
     .upgrade-slider-track {
-      position: relative; height: 22px; background: var(--bg); border: 1px solid #2f3b52;
+      position: relative; height: 22px; background: #0d1118; border: 1px solid #2f3b52;
       border-radius: 999px; overflow: hidden; margin: 8px 0 12px;
     }
     .upgrade-chance-zone {
@@ -138,7 +139,6 @@
       position: absolute; top: -2px; bottom: -2px; width: 8px; margin-left: -4px;
       left: 0%; background: #ff3b30; border-radius: 4px;
       box-shadow: 0 0 12px rgba(255, 59, 48, 0.95);
-      transition: none;
     }
 
     .selected-preview-strip {
@@ -168,7 +168,11 @@
     .lb-row {
       display: flex; justify-content: space-between; align-items: center; gap: 8px;
       background: var(--card-2); border-radius: 10px; padding: 8px 10px; margin-bottom: 6px;
-      font-size: 12px;
+      font-size: 12px; border: 1px solid rgba(255,255,255,0.05);
+    }
+    .lb-tag {
+      background: rgba(79, 140, 255, 0.18); color: #9ec0ff; padding: 1px 6px;
+      border-radius: 6px; font-size: 10px; font-weight: 700; margin-left: 4px;
     }
 
     .drop-popup {
@@ -228,7 +232,7 @@
     .roulettes-container { display: none; flex-direction: column; gap: 8px; margin-bottom: 12px; }
     .roulettes-container.active { display: flex; }
     .roulette-stage {
-      position: relative; background: var(--bg); border: 1px solid #293346;
+      position: relative; background: #0d1118; border: 1px solid #293346;
       border-radius: 12px; padding: 8px; overflow: hidden; animation: popIn 0.22s ease-out;
     }
     .center-marker {
@@ -280,13 +284,21 @@
     }
     .ref-row { display: flex; gap: 6px; margin-top: 8px; }
     .ref-row input { margin-bottom: 0; font-size: 12px; }
+    .cosmetic-row {
+      display: flex; justify-content: space-between; align-items: center; gap: 8px;
+      background: var(--card); border: 1px solid #2c384e; border-radius: 10px;
+      padding: 8px 10px; margin-top: 8px; font-size: 12px;
+    }
   </style>
 </head>
 <body>
   <div class="drop-popup" id="dropPopup">
     <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
       <div class="name" id="dropPopupTitle">Выпавший дроп</div>
-      <button class="btn-sec" type="button" style="padding:2px 8px; font-size:11px;" onclick="hideDropPopup()">✕</button>
+      <div style="display:flex; gap:6px;">
+        <button class="btn btn-ok" id="dropPopupSellBtn" type="button" style="display:none; padding:3px 8px; font-size:11px;" onclick="sellCurrentPopupDrops()">Продать всё</button>
+        <button class="btn-sec" type="button" style="padding:2px 8px; font-size:11px;" onclick="hideDropPopup()">✕</button>
+      </div>
     </div>
     <div class="drop-popup-items" id="dropPopupItems"></div>
   </div>
@@ -297,6 +309,7 @@
       <div>
         <div class="muted" id="uidLabel">@username • Профиль</div>
         <div class="balance" id="balanceLabel">0 ₽</div>
+        <div class="shards-pill" id="shardsLabel">◈ 0 осколков</div>
       </div>
     </button>
     <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap; justify-content:flex-end;">
@@ -316,7 +329,7 @@
   <div class="live-feed-wrap">
     <div class="live-feed-head">
       <span><span class="live-dot"></span><b>LIVE ДРОП</b> — реальные открытия игроков</span>
-      <span>реал-тайм</span>
+      <span id="globalStatsMini">кейсов: 0</span>
     </div>
     <div class="live-track" id="liveTrack"></div>
   </div>
@@ -335,7 +348,7 @@
     <div class="section-title">⚡ Высокий риск — крупный дроп с повышенным разбросом</div>
     <div class="grid" id="highRiskCasesGrid"></div>
 
-    <div class="section-title">🏆 Рейтинг лучшего дропа за день</div>
+    <div class="section-title">🏆 Рейтинг лучшего дропа за день (онлайн)</div>
     <div id="leaderboardBox"></div>
   </div>
 
@@ -353,7 +366,7 @@
       <button class="btn" id="createBattleBtn" type="button" style="width:100%;" onclick="createBattle()">Создать батл</button>
     </div>
 
-    <div class="section-title">🔥 Активные и завершённые батлы</div>
+    <div class="section-title">🔥 Активные и завершённые батлы (онлайн)</div>
     <div id="battlesListBox"></div>
   </div>
 
@@ -512,7 +525,9 @@
         <div class="p-box">
           <div class="name" id="profUsername">@username</div>
           <div class="muted" id="profUid">TG ID: ...</div>
-          <div class="balance" id="profBalance" style="margin:10px 0;">0 ₽</div>
+          <div class="balance" id="profBalance" style="margin:8px 0 4px;">0 ₽</div>
+          <div class="shards-pill" id="profShards">◈ 0 осколков</div>
+          <div class="muted" id="profStreakInfo" style="margin:6px 0 10px;">🔥 Стрик: 0 (рекорд: 0)</div>
           <div style="display:flex; flex-wrap:wrap; gap:8px;">
             <button class="btn btn-ok" type="button" onclick="openTopupChoiceModal()">Пополнить</button>
             <button class="btn btn-warn" type="button" onclick="openBonusPopup()">Бонус +200 ₽</button>
@@ -555,6 +570,9 @@
         </div>
       </div>
 
+      <div class="section-title">◈ Оформление за осколки</div>
+      <div id="cosmeticsShopBox" style="margin-bottom:12px;"></div>
+
       <div class="section-title">🎒 Инвентарь аккаунта</div>
       <div style="display:flex; justify-content:flex-end; margin-bottom:8px;">
         <button class="btn btn-sec" type="button" onclick="sellAll()">Продать всё</button>
@@ -578,15 +596,15 @@
       localStorage.setItem("cs2_demo_uid", id);
       return id;
     })());
-
     const TG_USERNAME = String((tgUser && (tgUser.username ? "@" + tgUser.username : tgUser.first_name)) || ("@user_" + UID.slice(-4)));
 
     let state = {
-      balance: 0, inventory: [], cases: [], upgrade_pool: [], battles: [], leaderboard: [],
+      balance: 0, shards: 0, cosmetics_shop: [], owned_cosmetics: [], equipped_cosmetics: {},
+      streak: { count: 0, best: 0, expires_in: 0 }, global_stats: {},
+      inventory: [], cases: [], upgrade_pool: [], battles: [], leaderboard: [],
       last_bonus: 0, last_free_topup: 0, free_topup_cooldown: 1200, free_topup_amount: 250,
       ref_link: "", referrals_count: 0, referral_earned: 0, referral_reward: 1000,
-      quest_opens: 0, quest_claimed: false,
-      stats: {}, promo: null, live_feed: [], star_rate: 50
+      quest_opens: 0, quest_claimed: false, stats: {}, promo: null, live_feed: [], star_rate: 50
     };
     let selectedContractIds = new Set();
     let activeCaseId = null;
@@ -595,6 +613,7 @@
     let isActionBusy = false;
     let isBonusBusy = false;
     let dropPopupTimer = null;
+    let currentPopupDrops = [];
 
     function safeImg(src) {
       return (typeof src === "string" && src.startsWith("http")) ? src : FALLBACK_IMG;
@@ -612,6 +631,23 @@
       if (mainEl) mainEl.textContent = txt;
       const profEl = document.getElementById("profBalance");
       if (profEl) profEl.textContent = txt;
+    }
+
+    function setShardsEverywhere(val) {
+      if (typeof val === "undefined" || val === null) return;
+      state.shards = Number(val);
+      const txt = `◈ ${state.shards} осколков`;
+      const mainEl = document.getElementById("shardsLabel");
+      if (mainEl) mainEl.textContent = txt;
+      const profEl = document.getElementById("profShards");
+      if (profEl) profEl.textContent = txt;
+    }
+
+    function applyEquippedCosmetics() {
+      const eq = state.equipped_cosmetics || {};
+      document.body.style.background = eq.bg || "linear-gradient(160deg, #0f131a 0%, #141a24 100%)";
+      const av = document.getElementById("avatarBadge");
+      if (av) av.style.border = eq.avatar_frame || "1px solid #2e3b52";
     }
 
     function formatHMS(secLeft) {
@@ -633,29 +669,59 @@
       const popup = document.getElementById("dropPopup");
       if (!popup.classList.contains("open")) return;
       popup.classList.add("hiding");
+      currentPopupDrops = [];
       setTimeout(() => {
         popup.classList.remove("open", "hiding");
         document.getElementById("dropPopupItems").innerHTML = "";
+        document.getElementById("dropPopupSellBtn").style.display = "none";
       }, 340);
     }
 
-    function showAutoHideDropPopup(titleText, items) {
+    function showAutoHideDropPopup(titleText, items, allowQuickSell = false) {
       if (dropPopupTimer) clearTimeout(dropPopupTimer);
       const popup = document.getElementById("dropPopup");
       const list = document.getElementById("dropPopupItems");
+      const sellBtn = document.getElementById("dropPopupSellBtn");
       popup.classList.remove("hiding");
       document.getElementById("dropPopupTitle").textContent = titleText;
       list.innerHTML = "";
-      (items || []).forEach(d => {
+
+      const listItems = items || [];
+      currentPopupDrops = allowQuickSell ? listItems.filter(x => x && x.id) : [];
+      if (allowQuickSell && currentPopupDrops.length > 0) {
+        const sum = currentPopupDrops.reduce((acc, it) => acc + Number(it.price || 0), 0);
+        sellBtn.style.display = "inline-block";
+        sellBtn.textContent = `Продать (+${fmtRub(sum)})`;
+      } else {
+        sellBtn.style.display = "none";
+      }
+
+      listItems.forEach(d => {
         const el = document.createElement("div");
         el.className = "drop-popup-item";
-        el.innerHTML = `<img src="${safeImg(d.image)}" onerror="this.onerror=null;this.src=FALLBACK_IMG" /><div><div class="name">${d.name}</div><div class="price">${fmtRub(d.price)}</div></div>`;
+        const shText = d.shards ? ` • <span style="color:var(--shard);">+${d.shards} ◈</span>` : "";
+        el.innerHTML = `<img src="${safeImg(d.image)}" onerror="this.onerror=null;this.src=FALLBACK_IMG" /><div><div class="name">${d.name}</div><div class="price">${fmtRub(d.price)}${shText}</div></div>`;
         list.appendChild(el);
       });
       popup.classList.add("open");
       dropPopupTimer = setTimeout(() => {
         hideDropPopup();
-      }, 3200);
+      }, allowQuickSell ? 5000 : 3200);
+    }
+
+    async function sellCurrentPopupDrops() {
+      const ids = currentPopupDrops.map(d => d.id).filter(Boolean);
+      if (!ids.length) return;
+      try {
+        const res = await api("/api/sell_batch", { item_ids: ids });
+        setBalanceEverywhere(res.balance);
+        state.inventory = res.inventory || [];
+        renderAll();
+        hideDropPopup();
+        showAutoHideDropPopup(`Быстро продано на ${fmtRub(res.sold_sum || 0)}`, []);
+      } catch (e) {
+        showAutoHideDropPopup("Ошибка продажи: " + e.message, []);
+      }
     }
 
     function renderPromoBanner() {
@@ -673,8 +739,7 @@
     function applyPromoToStars() {
       const p = state.promo || {};
       if (!p.code) return;
-      const inp = document.getElementById("starsPromoInput");
-      if (inp) inp.value = p.code;
+      document.getElementById("starsPromoInput").value = p.code;
       openStarsModal();
     }
 
@@ -690,12 +755,50 @@
       lb.forEach((row, idx) => {
         const el = document.createElement("div");
         el.className = "lb-row";
+        if (row.card_bg) el.style.background = row.card_bg;
+        const tagHtml = row.lb_tag ? `<span class="lb-tag">${row.lb_tag}</span>` : "";
         el.innerHTML = `
-          <div><b>#${idx + 1} ${row.nickname}</b> <span class="muted">• ${row.skin_name} (кейсов: ${row.opened_cases})</span></div>
+          <div><b>#${idx + 1} ${row.nickname}</b>${tagHtml} <span class="muted">• ${row.skin_name} (кейсов: ${row.opened_cases})</span></div>
           <div class="price">${fmtRub(row.price)}</div>
         `;
         box.appendChild(el);
       });
+    }
+
+    function renderCosmeticsShop() {
+      const box = document.getElementById("cosmeticsShopBox");
+      if (!box) return;
+      const shop = state.cosmetics_shop || [];
+      const owned = new Set(state.owned_cosmetics || []);
+      const eq = state.equipped_cosmetics || {};
+      box.innerHTML = "";
+      shop.forEach(item => {
+        const isOwned = owned.has(item.id);
+        const isEquipped = eq[item.slot] === item.value;
+        const row = document.createElement("div");
+        row.className = "cosmetic-row";
+        const btnLabel = isEquipped ? "Надето ✓" : (isOwned ? "Надеть" : `Купить (${item.price} ◈)`);
+        row.innerHTML = `
+          <div><b>${item.title}</b></div>
+          <button class="btn ${isOwned ? "btn-sec" : "btn-ok"}" type="button" onclick="buyCosmetic('${item.id}')">${btnLabel}</button>
+        `;
+        box.appendChild(row);
+      });
+    }
+
+    async function buyCosmetic(cosmeticId) {
+      try {
+        const res = await api("/api/cosmetic/buy", { cosmetic_id: cosmeticId });
+        setShardsEverywhere(res.shards);
+        state.owned_cosmetics = res.owned_cosmetics || [];
+        state.equipped_cosmetics = res.equipped_cosmetics || {};
+        if (res.leaderboard) state.leaderboard = res.leaderboard;
+        applyEquippedCosmetics();
+        renderCosmeticsShop();
+        renderLeaderboard();
+      } catch (e) {
+        showAutoHideDropPopup(e.message || "Недостаточно осколков", []);
+      }
     }
 
     function populateBattleCaseSelect() {
@@ -744,9 +847,7 @@
 
         let actionsHtml = "";
         if (!isFinished) {
-          const joinBtn = !isJoined
-            ? `<button class="btn" type="button" onclick="joinBattle('${b.id}', false)">Войти (${fmtRub(b.price)})</button>`
-            : "";
+          const joinBtn = !isJoined ? `<button class="btn" type="button" onclick="joinBattle('${b.id}', false)">Войти (${fmtRub(b.price)})</button>` : "";
           const botBtn = `<button class="btn btn-sec" type="button" onclick="joinBattle('${b.id}', true)">Заполнить ботами</button>`;
           actionsHtml = `<div style="display:flex; gap:8px; flex-wrap:wrap; margin-top:10px;">${joinBtn}${botBtn}</div>`;
         } else {
@@ -775,9 +876,10 @@
         const res = await api("/api/battle/create", { case_id: caseId, max_players: maxPlayers });
         setBalanceEverywhere(res.balance);
         if (res.stats) state.stats = res.stats;
+        if (res.global_stats) state.global_stats = res.global_stats;
         state.battles = res.battles || [];
-        renderBattles();
-        showAutoHideDropPopup("Батл создан! Ожидает игроков или ботов", []);
+        renderAll();
+        showAutoHideDropPopup("Батл создан!", []);
       } catch (e) {
         showAutoHideDropPopup("Ошибка: " + e.message, []);
       } finally {
@@ -791,8 +893,11 @@
       try {
         const res = await api("/api/battle/join", { battle_id: battleId, fill_bots: fillBots });
         if (typeof res.balance !== "undefined" && res.balance !== null) setBalanceEverywhere(res.balance);
+        if (typeof res.shards !== "undefined" && res.shards !== null) setShardsEverywhere(res.shards);
         if (Array.isArray(res.inventory)) state.inventory = res.inventory;
         if (res.leaderboard) state.leaderboard = res.leaderboard;
+        if (res.global_stats) state.global_stats = res.global_stats;
+        if (res.live_feed) state.live_feed = res.live_feed;
         state.battles = res.battles || [];
         renderAll();
         if (res.battle && res.battle.winner_nick) {
@@ -805,35 +910,18 @@
       }
     }
 
-    function syncInventoryDependentUI() {
-      populateUpgradeSelects();
-      updateUpgradePreview();
-      renderContract();
-      renderProfileInventory();
-    }
-
     function renderReferralBox() {
       const linkInput = document.getElementById("profRefLinkInput");
       const statsEl = document.getElementById("profRefStats");
-      if (linkInput) {
-        linkInput.value = state.ref_link || `${API_BASE}?ref=${encodeURIComponent(UID)}`;
-      }
-      if (statsEl) {
-        statsEl.textContent = `Приглашено: ${Number(state.referrals_count || 0)} • Заработано: ${fmtRub(state.referral_earned || 0)}`;
-      }
+      if (linkInput) linkInput.value = state.ref_link || `${API_BASE}?ref=${encodeURIComponent(UID)}`;
+      if (statsEl) statsEl.textContent = `Приглашено: ${Number(state.referrals_count || 0)} • Заработано: ${fmtRub(state.referral_earned || 0)}`;
     }
 
     async function copyReferralLink() {
       const link = document.getElementById("profRefLinkInput").value || "";
       if (!link) return;
       try {
-        if (navigator.clipboard && navigator.clipboard.writeText) {
-          await navigator.clipboard.writeText(link);
-        } else {
-          const inp = document.getElementById("profRefLinkInput");
-          inp.select();
-          document.execCommand("copy");
-        }
+        if (navigator.clipboard && navigator.clipboard.writeText) await navigator.clipboard.writeText(link);
         showAutoHideDropPopup("Реф-ссылка скопирована (+1000 ₽ за друга)", []);
       } catch (_) {
         showAutoHideDropPopup("Скопируй ссылку из поля вручную", []);
@@ -859,7 +947,7 @@
       if (leftFt > 0) {
         ftBtn.disabled = true;
         ftBtn.textContent = `🆓 Бесплатно через ${formatMS(leftFt)}`;
-        ftText.textContent = `Следующее бесплатное пополнение (${fmtRub(state.free_topup_amount || 250)}) через ${formatMS(leftFt)}`;
+        ftText.textContent = `Следующее бесплатное пополнение через ${formatMS(leftFt)}`;
       } else {
         ftBtn.disabled = false;
         ftBtn.textContent = `🆓 Пополнить бесплатно (+${Number(state.free_topup_amount || 250).toFixed(0)} ₽)`;
@@ -932,26 +1020,18 @@
       }
       const totalRub = Math.round(baseRub * (1 + pct / 100));
       document.getElementById("starsCalcPreview").textContent =
-        pct > 0
-          ? `К зачислению: ${totalRub} ₽ (базово ${baseRub} ₽ + ${pct}%)`
-          : `К зачислению: ${totalRub} ₽ за ${stars} ★`;
+        pct > 0 ? `К зачислению: ${totalRub} ₽ (базово ${baseRub} ₽ + ${pct}%)` : `К зачислению: ${totalRub} ₽ за ${stars} ★`;
     }
 
     async function confirmStarsTopup() {
       if (isActionBusy) return;
       const stars = Number(document.getElementById("starsAmountInput").value || 0);
       const code = document.getElementById("starsPromoInput").value.trim().toUpperCase();
-      if (!stars || stars < 1) {
-        return showAutoHideDropPopup("Укажи количество звёзд от 1", []);
-      }
+      if (!stars || stars < 1) return showAutoHideDropPopup("Укажи количество звёзд от 1", []);
       if (!tg || typeof tg.openInvoice !== "function" || !/^\d+$/.test(UID)) {
         return showAutoHideDropPopup("Оплата звёздами доступна только через Telegram-аккаунт", []);
       }
-
       isActionBusy = true;
-      const payBtn = document.getElementById("starsPayBtn");
-      if (payBtn) payBtn.disabled = true;
-
       try {
         const invData = await api("/api/stars_invoice_link", { stars, code });
         closeStarsModal();
@@ -959,21 +1039,22 @@
           if (status === "paid") {
             await loadState();
             showAutoHideDropPopup(`Оплачено ${stars} ★ — баланс обновлён`, []);
-          } else {
-            showAutoHideDropPopup("Оплата не завершена", []);
           }
         });
       } catch (e) {
         showAutoHideDropPopup("Ошибка: " + e.message, []);
       } finally {
         isActionBusy = false;
-        if (payBtn) payBtn.disabled = false;
       }
     }
 
     function renderLiveFeed() {
       const track = document.getElementById("liveTrack");
       track.innerHTML = "";
+      const g = state.global_stats || {};
+      const mini = document.getElementById("globalStatsMini");
+      if (mini) mini.textContent = `кейсов открыто: ${g.opened_cases || 0}`;
+
       const items = state.live_feed || [];
       if (!items.length) {
         track.innerHTML = `<div class="muted">Пока открытий нет — открой кейс, и дроп появится здесь.</div>`;
@@ -997,10 +1078,8 @@
       document.getElementById("liveModalImg").src = safeImg(item.image);
       document.getElementById("liveModalName").textContent = item.name;
       document.getElementById("liveModalPrice").textContent = fmtRub(item.price);
-      document.getElementById("liveModalMeta").textContent =
-        `Выбил: ${item.player || "Игрок"} • Откуда: ${item.case_name || "Кейс"}`;
-      const btn = document.getElementById("liveGoCaseBtn");
-      btn.onclick = () => {
+      document.getElementById("liveModalMeta").textContent = `Выбил: ${item.player || "Игрок"} • Откуда: ${item.case_name || "Кейс"}`;
+      document.getElementById("liveGoCaseBtn").onclick = () => {
         const targetCaseId = item.case_id || (state.cases[0] && state.cases[0].id);
         const skinName = item.name;
         closeLiveDropModal();
@@ -1016,13 +1095,17 @@
 
     function openProfileModal() {
       const st = state.stats || {};
+      const sr = state.streak || {};
       document.getElementById("profUsername").textContent = state.nickname || TG_USERNAME;
       document.getElementById("profUid").textContent = "TG ID: " + UID;
       setBalanceEverywhere(state.balance);
+      setShardsEverywhere(state.shards);
+      document.getElementById("profStreakInfo").textContent = `🔥 Стрик: ${sr.count || 0} (рекорд: ${sr.best || 0})`;
       document.getElementById("statOpened").textContent = st.opened_cases || 0;
       document.getElementById("statUpgrades").textContent = st.upgrades_count || 0;
       document.getElementById("statContracts").textContent = st.contracts_count || 0;
       renderReferralBox();
+      renderCosmeticsShop();
 
       const bestBox = document.getElementById("profBestDropBox");
       const bd = st.best_drop;
@@ -1054,13 +1137,7 @@
       (inv || []).forEach(it => {
         const key = `${it.name}__${Number(it.price || 0)}`;
         if (!map.has(key)) {
-          map.set(key, {
-            name: it.name,
-            price: Number(it.price || 0),
-            image: it.image,
-            count: 0,
-            ids: [],
-          });
+          map.set(key, { name: it.name, price: Number(it.price || 0), image: it.image, count: 0, ids: [] });
         }
         const entry = map.get(key);
         entry.count += 1;
@@ -1098,10 +1175,7 @@
       if (btn) btn.classList.add("active");
       document.getElementById("panel-" + name).classList.add("active");
       if (name === "battles") renderBattles();
-      if (name === "upgrade") {
-        populateUpgradeSelects();
-        updateUpgradePreview();
-      }
+      if (name === "upgrade") { populateUpgradeSelects(); updateUpgradePreview(); }
       if (name === "contract") renderContract();
     }
 
@@ -1151,8 +1225,7 @@
       if (!c) return;
       const total = Number(c.price || 0) * spinCount;
       document.getElementById("modalTotalPrice").textContent = `Итого: ${fmtRub(total)}`;
-      document.getElementById("modalSpinBtn").textContent =
-        spinCount > 1 ? `Открыть ${spinCount}x` : "Открыть кейс";
+      document.getElementById("modalSpinBtn").textContent = spinCount > 1 ? `Открыть ${spinCount}x` : "Открыть кейс";
       document.getElementById("modalSpinBtn").disabled = isSpinning;
     }
 
@@ -1163,9 +1236,7 @@
       isSpinning = false;
 
       document.getElementById("modalCaseTitle").textContent = c.name;
-      document.getElementById("modalCaseSubtitle").textContent =
-        `Цена за 1 шт.: ${fmtRub(c.price)} • Предметов: ${(c.items || []).length}`;
-
+      document.getElementById("modalCaseSubtitle").textContent = `Цена за 1 шт.: ${fmtRub(c.price)} • Предметов: ${(c.items || []).length}`;
       document.getElementById("roulettesContainer").classList.remove("active");
       document.getElementById("roulettesContainer").innerHTML = "";
 
@@ -1175,10 +1246,12 @@
         const isHi = skinToHighlight && it.name.toLowerCase() === skinToHighlight.toLowerCase();
         const el = document.createElement("div");
         el.className = "content-item" + (isHi ? " highlight" : "");
+        const shBadge = it.shards ? `<div class="shards-pill" style="font-size:10px;">+${it.shards} ◈</div>` : "";
         el.innerHTML = `
           <img src="${safeImg(it.image)}" onerror="this.onerror=null;this.src=FALLBACK_IMG" alt="${it.name}" />
           <div class="name">${it.name}</div>
           <div class="price">${fmtRub(it.price)}</div>
+          ${shBadge}
           <div class="muted">Шанс: ${it.chance}%</div>
         `;
         contentsGrid.appendChild(el);
@@ -1199,7 +1272,7 @@
       const card = document.createElement("div");
       card.className = "item-card case-card";
       card.onclick = () => openCaseModal(c.id);
-      const previewImg = safeImg(c.items && c.items[0] && c.items[0].image);
+      const previewImg = safeImg(c.case_image || (c.items && c.items[0] && c.items[0].image));
       card.innerHTML = `
         <img src="${previewImg}" onerror="this.onerror=null;this.src=FALLBACK_IMG" alt="${c.name}" />
         <div class="name">${c.name}</div>
@@ -1214,11 +1287,8 @@
       const classicGrid = document.getElementById("classicCasesGrid");
       riskGrid.innerHTML = "";
       classicGrid.innerHTML = "";
-
-      const riskCases = (state.cases || []).filter(c => c.tag === "high_risk");
-      const classicCases = (state.cases || []).filter(c => c.tag !== "high_risk");
-      classicCases.forEach(c => classicGrid.appendChild(createCaseCardElement(c)));
-      riskCases.forEach(c => riskGrid.appendChild(createCaseCardElement(c)));
+      (state.cases || []).filter(c => c.tag === "high_risk").forEach(c => riskGrid.appendChild(createCaseCardElement(c)));
+      (state.cases || []).filter(c => c.tag !== "high_risk").forEach(c => classicGrid.appendChild(createCaseCardElement(c)));
     }
 
     function populateUpgradeSelects() {
@@ -1231,9 +1301,7 @@
         opt.textContent = `${it.name} (${fmtRub(it.price)})`;
         srcSel.appendChild(opt);
       });
-      if (prevSrc && Array.from(srcSel.options).some(o => o.value === prevSrc)) {
-        srcSel.value = prevSrc;
-      }
+      if (prevSrc && Array.from(srcSel.options).some(o => o.value === prevSrc)) srcSel.value = prevSrc;
 
       const tgtSel = document.getElementById("upgradeTargetSelect");
       const prevTgt = tgtSel.value;
@@ -1244,16 +1312,16 @@
         opt.textContent = `${t.name} (${fmtRub(t.price)})`;
         tgtSel.appendChild(opt);
       });
-      if (prevTgt && Array.from(tgtSel.options).some(o => o.value === prevTgt)) {
-        tgtSel.value = prevTgt;
-      }
+      if (prevTgt && Array.from(tgtSel.options).some(o => o.value === prevTgt)) tgtSel.value = prevTgt;
     }
 
     function renderAll() {
+      applyEquippedCosmetics();
       const nick = state.nickname || TG_USERNAME;
       document.getElementById("avatarBadge").textContent = nick.replace(/^@/, "").slice(0, 2).toUpperCase() || "CS";
       document.getElementById("uidLabel").textContent = `${nick} • Профиль`;
       setBalanceEverywhere(state.balance);
+      setShardsEverywhere(state.shards);
 
       renderPromoBanner();
       renderLiveFeed();
@@ -1262,6 +1330,7 @@
       renderBattles();
       renderProfileInventory();
       renderReferralBox();
+      renderCosmeticsShop();
       populateUpgradeSelects();
       updateUpgradePreview();
       renderContract();
@@ -1296,16 +1365,10 @@
     function updateContractSummary() {
       const inv = state.inventory || [];
       const validIds = new Set(inv.map(i => String(i.id)));
-      Array.from(selectedContractIds).forEach(id => {
-        if (!validIds.has(String(id))) selectedContractIds.delete(id);
-      });
+      Array.from(selectedContractIds).forEach(id => { if (!validIds.has(String(id))) selectedContractIds.delete(id); });
 
       let sum = 0;
-      inv.forEach(it => {
-        if (selectedContractIds.has(String(it.id))) {
-          sum += Number(it.price || 0);
-        }
-      });
+      inv.forEach(it => { if (selectedContractIds.has(String(it.id))) sum += Number(it.price || 0); });
       const minOut = sum > 0 ? Math.max(1, Math.round(sum * 0.55)) : 0;
       const maxOut = sum > 0 ? Math.max(minOut + 1, Math.round(sum * 2.15)) : 0;
 
@@ -1321,8 +1384,7 @@
       strip.innerHTML = "";
       updateContractSummary();
 
-      const inv = state.inventory || [];
-      inv.forEach(it => {
+      (state.inventory || []).forEach(it => {
         const idStr = String(it.id);
         const isSel = selectedContractIds.has(idStr);
         if (isSel) {
@@ -1349,9 +1411,7 @@
         cGrid.appendChild(card);
       });
 
-      if (!selectedContractIds.size) {
-        strip.innerHTML = `<div class="muted">Выбери от 3 до 10 предметов ниже</div>`;
-      }
+      if (!selectedContractIds.size) strip.innerHTML = `<div class="muted">Выбери от 3 до 10 предметов ниже</div>`;
     }
 
     async function loadState() {
@@ -1364,15 +1424,19 @@
       }
     }
 
-    async function pollLiveFeed() {
+    async function pollRealtime() {
+      if (isSpinning) return;
       try {
-        const res = await fetch(`${API_BASE}/api/live_feed`);
+        const res = await fetch(`${API_BASE}/api/realtime`);
         if (res.ok) {
           const data = await res.json();
-          if (Array.isArray(data.live_feed)) {
-            state.live_feed = data.live_feed;
-            renderLiveFeed();
-          }
+          if (Array.isArray(data.live_feed)) state.live_feed = data.live_feed;
+          if (Array.isArray(data.battles)) state.battles = data.battles;
+          if (Array.isArray(data.leaderboard)) state.leaderboard = data.leaderboard;
+          if (data.global_stats) state.global_stats = data.global_stats;
+          renderLiveFeed();
+          renderLeaderboard();
+          if (document.getElementById("panel-battles").classList.contains("active")) renderBattles();
         }
       } catch (_) {}
     }
@@ -1384,11 +1448,7 @@
       updateModalControls();
 
       try {
-        const data = await api("/api/open", {
-          case_id: activeCaseId,
-          count: spinCount,
-        });
-
+        const data = await api("/api/open", { case_id: activeCaseId, count: spinCount });
         const container = document.getElementById("roulettesContainer");
         container.classList.add("active");
         container.innerHTML = "";
@@ -1399,12 +1459,10 @@
         reels.forEach((reelItems, idx) => {
           const stage = document.createElement("div");
           stage.className = "roulette-stage";
-
           const marker = document.createElement("div");
           marker.className = "center-marker";
           const arrow = document.createElement("div");
           arrow.className = "center-arrow";
-
           const track = document.createElement("div");
           track.className = "roulette-track";
           track.style.transform = "translateX(0px)";
@@ -1424,17 +1482,14 @@
         });
 
         const doneMs = isTurbo ? 850 : 2400;
-
         requestAnimationFrame(() => {
           requestAnimationFrame(() => {
             tracks.forEach(({ stage, track, idx }) => {
               const stageWidth = stage.clientWidth || 320;
-              const cardStep = 112;
-              const targetCenter = 24 * cardStep + 52;
+              const targetCenter = 24 * 112 + 52;
               const jitter = ((idx * 17) % 21) - 10;
               const offset = Math.max(0, targetCenter - stageWidth / 2 + jitter);
-              const duration = isTurbo ? 0.7 : 2.2;
-              track.style.transition = `transform ${duration}s cubic-bezier(0.12, 0.8, 0.2, 1)`;
+              track.style.transition = `transform ${isTurbo ? 0.7 : 2.2}s cubic-bezier(0.12, 0.8, 0.2, 1)`;
               track.style.transform = `translateX(-${offset}px)`;
             });
           });
@@ -1442,16 +1497,18 @@
 
         setTimeout(() => {
           setBalanceEverywhere(data.balance);
+          setShardsEverywhere(data.shards);
           state.inventory = data.inventory;
+          if (data.streak) state.streak = data.streak;
           if (data.stats) state.stats = data.stats;
+          if (data.global_stats) state.global_stats = data.global_stats;
           if (data.leaderboard) state.leaderboard = data.leaderboard;
-          if (typeof data.quest_opens !== "undefined") state.quest_opens = data.quest_opens;
-          if (typeof data.quest_claimed !== "undefined") state.quest_claimed = data.quest_claimed;
           if (data.live_feed) state.live_feed = data.live_feed;
           renderAll();
 
           const drops = data.drops || (data.drop ? [data.drop] : []);
-          showAutoHideDropPopup(`Выпало (${drops.length} шт.)`, drops);
+          const shInfo = data.gained_shards ? ` • +${data.gained_shards} ◈` : "";
+          showAutoHideDropPopup(`Выпало (${drops.length} шт.)${shInfo}`, drops, true);
 
           isSpinning = false;
           updateModalControls();
@@ -1470,7 +1527,7 @@
         state.inventory = data.inventory;
         selectedContractIds.delete(String(itemId));
         renderAll();
-      } catch (e) {
+      } catch (_) {
         await loadState();
       }
     }
@@ -1511,22 +1568,14 @@
       const runner = document.getElementById("upgRunner");
       const startTime = performance.now();
       const clampedFinal = Math.max(0.5, Math.min(99.5, Number(finalPosPct || 50)));
-
       function step(now) {
         const t = Math.min(1, (now - startTime) / durationMs);
         const oscillations = Math.sin(t * Math.PI * 5) * (1 - t);
-        const pos = t < 0.85
-          ? Math.max(1, Math.min(99, 50 + oscillations * 46))
-          : clampedFinal;
+        const pos = t < 0.85 ? Math.max(1, Math.min(99, 50 + oscillations * 46)) : clampedFinal;
         runner.style.left = `${pos}%`;
-        if (t < 1) {
-          requestAnimationFrame(step);
-        } else {
-          runner.style.left = `${clampedFinal}%`;
-          if (typeof onDone === "function") onDone();
-        }
+        if (t < 1) requestAnimationFrame(step);
+        else { runner.style.left = `${clampedFinal}%`; if (typeof onDone === "function") onDone(); }
       }
-
       requestAnimationFrame(step);
     }
 
@@ -1546,23 +1595,21 @@
         const data = await api("/api/upgrade", { item_id: itemId, target_name: targetName, extra_cash: extraCash });
         state.inventory = data.inventory || [];
         setBalanceEverywhere(data.balance);
+        setShardsEverywhere(data.shards);
         populateUpgradeSelects();
         updateUpgradePreview();
 
         runUpgradeSliderAnimation(data.roll, 1300, () => {
           if (data.stats) state.stats = data.stats;
+          if (data.global_stats) state.global_stats = data.global_stats;
           if (data.leaderboard) state.leaderboard = data.leaderboard;
           if (data.live_feed) state.live_feed = data.live_feed;
           renderAll();
           document.getElementById("upgRollText").textContent = `• Ползунок: ${data.roll}%`;
           isActionBusy = false;
           document.getElementById("upgradeBtn").disabled = false;
-
-          if (data.success && data.won_item) {
-            showAutoHideDropPopup(`Успех (${data.chance}%)!`, [data.won_item]);
-          } else {
-            showAutoHideDropPopup(`Неудача (${data.chance}%, ползунок ${data.roll}%)`, []);
-          }
+          if (data.success && data.won_item) showAutoHideDropPopup(`Успех (${data.chance}%)!`, [data.won_item]);
+          else showAutoHideDropPopup(`Неудача (${data.chance}%, ползунок ${data.roll}%)`, []);
         });
       } catch (e) {
         isActionBusy = false;
@@ -1571,7 +1618,7 @@
           if (Array.isArray(e.inventory)) state.inventory = e.inventory;
           if (typeof e.balance !== "undefined") setBalanceEverywhere(e.balance);
           selectedContractIds.delete(String(itemId));
-          syncInventoryDependentUI();
+          renderAll();
           return;
         }
         showAutoHideDropPopup("Ошибка: " + e.message, []);
@@ -1590,8 +1637,10 @@
         const data = await api("/api/contract", { item_ids: ids });
         selectedContractIds.clear();
         setBalanceEverywhere(data.balance);
+        setShardsEverywhere(data.shards);
         state.inventory = data.inventory;
         if (data.stats) state.stats = data.stats;
+        if (data.global_stats) state.global_stats = data.global_stats;
         if (data.leaderboard) state.leaderboard = data.leaderboard;
         if (data.live_feed) state.live_feed = data.live_feed;
         renderAll();
@@ -1611,7 +1660,7 @@
       renderPromoBanner();
     }, 1000);
 
-    setInterval(pollLiveFeed, 5000);
+    setInterval(pollRealtime, 2000);
     loadState();
   </script>
 </body>
