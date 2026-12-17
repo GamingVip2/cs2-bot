@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>CS2 Case Opener</title>
+  <title>CASERR — CS2 Cases</title>
   <script src="https://telegram.org/js/telegram-web-app.js"></script>
   <style>
     :root {
@@ -21,9 +21,19 @@
     body { margin: 0; background: var(--bg); color: var(--text); padding: 14px; }
     .top {
       display: flex; justify-content: space-between; align-items: center; gap: 10px;
-      background: var(--card); padding: 12px 14px; border-radius: 12px; margin-bottom: 12px;
+      background: var(--card); padding: 12px 14px; border-radius: 12px; margin-bottom: 10px;
     }
     .balance { font-weight: 700; font-size: 16px; color: #7bed9f; }
+    .mode-bar {
+      display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px;
+    }
+    .mode-pill {
+      background: var(--card); color: var(--muted); border: 1px solid #283246;
+      border-radius: 999px; padding: 6px 10px; font-size: 12px; font-weight: 600; cursor: pointer;
+    }
+    .mode-pill.active {
+      background: rgba(79, 140, 255, 0.18); color: #fff; border-color: var(--accent);
+    }
     .btn {
       background: var(--accent); color: #fff; border: 0; border-radius: 10px;
       padding: 8px 12px; font-weight: 600; cursor: pointer;
@@ -53,7 +63,8 @@
     .roulette-box {
       background: var(--card); border-radius: 12px; padding: 12px; margin-bottom: 12px; overflow: hidden;
     }
-    .roulette-track { display: flex; gap: 8px; transition: transform 2.4s cubic-bezier(0.12, 0.8, 0.2, 1); }
+    .roulette-track { display: flex; gap: 8px; transition: transform 2.2s cubic-bezier(0.12, 0.8, 0.2, 1); }
+    .roulette-track.turbo { transition: transform 0.75s cubic-bezier(0.15, 0.85, 0.25, 1) !important; }
     .reel-card {
       min-width: 110px; background: var(--card-2); border-radius: 8px; padding: 8px; text-align: center;
     }
@@ -68,13 +79,22 @@
 <body>
   <div class="top">
     <div>
-      <div class="muted" id="uidLabel">ID: ...</div>
+      <div class="muted" id="uidLabel">CASERR • ID: ...</div>
       <div class="balance" id="balanceLabel">$0.00</div>
     </div>
     <button class="btn btn-warn" id="bonusBtn" onclick="claimBonus()">Бонус +$200</button>
   </div>
 
-  <div class="status" id="statusBox">Загрузка данных...</div>
+  <div class="mode-bar" id="modeBar">
+    <button class="mode-pill active" data-mode="default" onclick="setMode('default')">🎰 Обычный</button>
+    <button class="mode-pill" data-mode="fresh" onclick="setMode('fresh')">💥 Свежий дроп</button>
+    <button class="mode-pill" data-mode="quest" onclick="setMode('quest')">🏆 Квест дня</button>
+    <button class="mode-pill" data-mode="turbo" onclick="setMode('turbo')">⏱ Турбо-спин</button>
+    <button class="mode-pill" data-mode="all_in" onclick="setMode('all_in')">🎲 Ва-банк</button>
+    <button class="mode-pill" data-mode="sandbox" onclick="setMode('sandbox')">🧪 Песочница</button>
+  </div>
+
+  <div class="status" id="statusBox">Загрузка CASERR...</div>
 
   <div class="tabs">
     <button class="tab active" onclick="switchTab('cases', this)">Кейсы</button>
@@ -121,6 +141,9 @@
     const tg = window.Telegram && window.Telegram.WebApp;
     if (tg) { tg.ready(); tg.expand(); }
 
+    const urlParams = new URLSearchParams(window.location.search);
+    const initialMode = urlParams.get("mode") || "default";
+
     const API_BASE = window.location.origin;
     const UID = String((tg && tg.initDataUnsafe && tg.initDataUnsafe.user && tg.initDataUnsafe.user.id) || localStorage.getItem("cs2_demo_uid") || (() => {
       const id = "u_" + Math.floor(100000 + Math.random() * 900000);
@@ -128,11 +151,33 @@
       return id;
     })());
 
-    let state = { balance: 0, inventory: [], cases: [], upgrade_pool: [], last_bonus: 0 };
+    let state = { balance: 0, inventory: [], cases: [], upgrade_pool: [], last_bonus: 0, modes: {} };
+    let currentMode = initialMode;
     let selectedContractIds = new Set();
 
     function setStatus(msg) {
       document.getElementById("statusBox").textContent = msg;
+    }
+
+    function setMode(mode) {
+      currentMode = mode;
+      document.querySelectorAll(".mode-pill").forEach(p => {
+        p.classList.toggle("active", p.dataset.mode === mode);
+      });
+      if (mode === "quest") {
+        setStatus("🏆 Режим «Ежедневный квест»: жми «Бонус +$200», чтобы забрать награду дня!");
+      } else if (mode === "sandbox") {
+        setStatus("🧪 Режим «Песочница»: крути кейсы бесплатно, баланс и инвентарь не меняются.");
+      } else if (mode === "turbo") {
+        setStatus("⏱ Режим «Турбо-спин»: ускоренная анимация прокрутки кейсов.");
+      } else if (mode === "all_in") {
+        setStatus("🎲 Режим «Ва-банк»: смотри кейсы с самым жирным лутом и ножами.");
+      } else if (mode === "fresh") {
+        setStatus("💥 Режим «Свежий дроп»: горячие подборки и свежие скины.");
+      } else {
+        setStatus("🎰 CASERR готов к работе. Выбирай кейс или режим.");
+      }
+      renderAll();
     }
 
     function switchTab(name, btn) {
@@ -155,19 +200,27 @@
     }
 
     function renderAll() {
-      document.getElementById("uidLabel").textContent = "ID: " + UID;
+      document.getElementById("uidLabel").textContent = "CASERR • ID: " + UID;
       document.getElementById("balanceLabel").textContent = "$" + Number(state.balance || 0).toFixed(2);
 
       const casesGrid = document.getElementById("casesGrid");
       casesGrid.innerHTML = "";
-      (state.cases || []).forEach(c => {
+      let list = state.cases || [];
+      if (currentMode === "all_in") {
+        list = [...list].sort((a, b) => Number(b.price) - Number(a.price));
+      } else if (currentMode === "fresh") {
+        list = [...list].sort((a, b) => (b.tag === "fresh" ? 1 : 0) - (a.tag === "fresh" ? 1 : 0));
+      }
+
+      list.forEach(c => {
         const card = document.createElement("div");
         card.className = "item-card";
         const previewImg = (c.items && c.items[0] && c.items[0].image) || "";
+        const priceText = currentMode === "sandbox" ? "FREE (Тест)" : `$${c.price}`;
         card.innerHTML = `
           <img src="${previewImg}" alt="${c.name}" />
           <div class="name">${c.name}</div>
-          <div class="price">$${c.price}</div>
+          <div class="price">${priceText}</div>
           <button class="btn" onclick="openCase('${c.id}')">Открыть</button>
         `;
         casesGrid.appendChild(card);
@@ -230,8 +283,7 @@
     async function loadState() {
       try {
         state = await api(`/api/state?uid=${encodeURIComponent(UID)}`);
-        renderAll();
-        setStatus("Готово! Выбирай кейс или действие.");
+        setMode(currentMode);
       } catch (e) {
         setStatus("Ошибка: " + e.message);
       }
@@ -239,11 +291,14 @@
 
     async function openCase(caseId) {
       try {
-        setStatus("Открываем кейс...");
-        const data = await api("/api/open", { case_id: caseId });
+        setStatus("Крутим барабан CASERR...");
+        const data = await api("/api/open", { case_id: caseId, mode: currentMode });
         const box = document.getElementById("rouletteBox");
         const track = document.getElementById("rouletteTrack");
+        const isTurbo = currentMode === "turbo";
+
         box.style.display = "block";
+        track.classList.toggle("turbo", isTurbo);
         track.style.transition = "none";
         track.style.transform = "translateX(0px)";
         track.innerHTML = "";
@@ -255,9 +310,14 @@
           track.appendChild(el);
         });
 
+        const animMs = isTurbo ? 750 : 2200;
+        const doneMs = isTurbo ? 820 : 2300;
+
         requestAnimationFrame(() => {
           requestAnimationFrame(() => {
-            track.style.transition = "transform 2.2s cubic-bezier(0.12, 0.8, 0.2, 1)";
+            track.style.transition = isTurbo
+              ? "transform 0.75s cubic-bezier(0.15, 0.85, 0.25, 1)"
+              : "transform 2.2s cubic-bezier(0.12, 0.8, 0.2, 1)";
             track.style.transform = "translateX(-2400px)";
           });
         });
@@ -266,8 +326,9 @@
           state.balance = data.balance;
           state.inventory = data.inventory;
           renderAll();
-          setStatus(`Выпало: ${data.drop.name} ($${Number(data.drop.price).toFixed(2)})`);
-        }, 2300);
+          const prefix = data.sandbox ? "[Песочница] " : "";
+          setStatus(`${prefix}Выпало: ${data.drop.name} ($${Number(data.drop.price).toFixed(2)})`);
+        }, doneMs);
       } catch (e) {
         setStatus("Ошибка: " + e.message);
       }
