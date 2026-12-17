@@ -123,7 +123,6 @@
     .visual-slot { text-align: center; flex: 1; }
     .visual-slot img { width: 88px; height: 64px; object-fit: contain; margin: 0 auto 4px; display: block; }
 
-    /* Бегущий ползунок апгрейда */
     .upgrade-slider-track {
       position: relative; height: 22px; background: var(--bg); border: 1px solid #2f3b52;
       border-radius: 999px; overflow: hidden; margin: 8px 0 12px;
@@ -150,7 +149,6 @@
     }
     .mini-chip img { width: 32px; height: 24px; object-fit: contain; }
 
-    /* Всплывающее окно выпавшего дропа поверх всего с автоскрытием */
     .drop-popup {
       position: fixed; top: 18px; left: 50%; transform: translateX(-50%);
       z-index: 120; width: calc(100% - 28px); max-width: 440px;
@@ -169,7 +167,6 @@
     }
     .drop-popup-item img { width: 40px; height: 30px; object-fit: contain; }
 
-    /* Модальные окна поверх всего */
     .modal-backdrop {
       position: fixed; inset: 0; background: rgba(6, 9, 14, 0.86);
       backdrop-filter: blur(5px); z-index: 80; display: none;
@@ -258,6 +255,12 @@
       background: var(--card-2); border: 1px solid #2e3b52; border-radius: 12px;
       padding: 10px 12px; margin-bottom: 10px;
       display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px;
+    }
+    .ref-row {
+      display: flex; gap: 6px; margin-top: 8px;
+    }
+    .ref-row input {
+      margin-bottom: 0; font-size: 12px;
     }
   </style>
 </head>
@@ -357,7 +360,6 @@
     <div class="grid" id="contractGrid"></div>
   </div>
 
-  <!-- Всплывающая плашка бонуса +200 ₽ с таймером -->
   <div class="modal-backdrop topmost" id="bonusModalBackdrop" onclick="if(event.target.id==='bonusModalBackdrop') closeBonusPopup()">
     <div class="modal-card" style="max-width:400px;" onclick="event.stopPropagation()">
       <div class="modal-head">
@@ -372,7 +374,6 @@
     </div>
   </div>
 
-  <!-- Модалка выбора способа пополнения поверх всего -->
   <div class="modal-backdrop topmost" id="topupChoiceBackdrop" onclick="if(event.target.id==='topupChoiceBackdrop') closeTopupChoiceModal()">
     <div class="modal-card" style="max-width:420px;" onclick="event.stopPropagation()">
       <div class="modal-head">
@@ -391,7 +392,6 @@
     </div>
   </div>
 
-  <!-- Модалка кейса -->
   <div class="modal-backdrop" id="caseModalBackdrop" onclick="if(event.target.id==='caseModalBackdrop') closeCaseModal()">
     <div class="modal-card" onclick="event.stopPropagation()">
       <div class="modal-head">
@@ -425,7 +425,6 @@
     </div>
   </div>
 
-  <!-- Модалка лайв-дропа -->
   <div class="modal-backdrop topmost" id="liveDropBackdrop" onclick="if(event.target.id==='liveDropBackdrop') closeLiveDropModal()">
     <div class="modal-card" style="max-width:440px;" onclick="event.stopPropagation()">
       <div class="modal-head">
@@ -442,7 +441,6 @@
     </div>
   </div>
 
-  <!-- Модалка оплаты за звёзды -->
   <div class="modal-backdrop topmost" id="starsModalBackdrop" onclick="if(event.target.id==='starsModalBackdrop') closeStarsModal()">
     <div class="modal-card" style="max-width:460px;" onclick="event.stopPropagation()">
       <div class="modal-head">
@@ -461,7 +459,6 @@
     </div>
   </div>
 
-  <!-- Модалка профиля и инвентаря -->
   <div class="modal-backdrop" id="profileModalBackdrop" onclick="if(event.target.id==='profileModalBackdrop') closeProfileModal()">
     <div class="modal-card" onclick="event.stopPropagation()">
       <div class="modal-head">
@@ -478,6 +475,16 @@
             <button class="btn btn-ok" type="button" onclick="openTopupChoiceModal()">Пополнить</button>
             <button class="btn btn-warn" type="button" onclick="openBonusPopup()">Бонус +200 ₽</button>
           </div>
+        </div>
+
+        <div class="p-box">
+          <div class="name">РЕФЕРАЛЬНАЯ ССЫЛКА (+1000 ₽)</div>
+          <div class="muted">По +1000 ₽ за каждого приглашённого друга</div>
+          <div class="ref-row">
+            <input type="text" id="profRefLinkInput" readonly />
+            <button class="btn" type="button" onclick="copyReferralLink()">Копировать</button>
+          </div>
+          <div class="muted" id="profRefStats" style="margin-top:8px;">Приглашено: 0 • Заработано: 0 ₽</div>
         </div>
 
         <div class="p-box">
@@ -536,6 +543,7 @@
     const tgUser = tg && tg.initDataUnsafe && tg.initDataUnsafe.user;
     const urlParams = new URLSearchParams(window.location.search);
     const initialMode = urlParams.get("mode") || "default";
+    const startParam = (tg && tg.initDataUnsafe && tg.initDataUnsafe.start_param) || urlParams.get("ref") || "";
 
     const API_BASE = window.location.origin;
     const UID = String((tgUser && tgUser.id) || localStorage.getItem("cs2_demo_uid") || (() => {
@@ -549,6 +557,7 @@
     let state = {
       balance: 0, inventory: [], cases: [], upgrade_pool: [],
       last_bonus: 0, last_free_topup: 0, free_topup_cooldown: 1200, free_topup_amount: 250,
+      ref_link: "", referrals_count: 0, referral_earned: 0, referral_reward: 1000,
       quest_opens: 0, quest_claimed: false, trade_url: "", email: "",
       stats: {}, promo: null, live_feed: [], star_rate: 50
     };
@@ -610,6 +619,34 @@
       dropPopupTimer = setTimeout(() => {
         hideDropPopup();
       }, 3200);
+    }
+
+    function renderReferralBox() {
+      const linkInput = document.getElementById("profRefLinkInput");
+      const statsEl = document.getElementById("profRefStats");
+      if (linkInput) {
+        linkInput.value = state.ref_link || `${API_BASE}?ref=${encodeURIComponent(UID)}`;
+      }
+      if (statsEl) {
+        statsEl.textContent = `Приглашено: ${Number(state.referrals_count || 0)} • Заработано: ${fmtRub(state.referral_earned || 0)}`;
+      }
+    }
+
+    async function copyReferralLink() {
+      const link = document.getElementById("profRefLinkInput").value || "";
+      if (!link) return;
+      try {
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          await navigator.clipboard.writeText(link);
+        } else {
+          const inp = document.getElementById("profRefLinkInput");
+          inp.select();
+          document.execCommand("copy");
+        }
+        showAutoHideDropPopup("Реф-ссылка скопирована (+1000 ₽ за друга)", []);
+      } catch (_) {
+        showAutoHideDropPopup("Скопируй ссылку из поля вручную", []);
+      }
     }
 
     function openTopupChoiceModal() {
@@ -789,6 +826,7 @@
       document.getElementById("statOpened").textContent = st.opened_cases || 0;
       document.getElementById("statUpgrades").textContent = st.upgrades_count || 0;
       document.getElementById("statContracts").textContent = st.contracts_count || 0;
+      renderReferralBox();
 
       const bestBox = document.getElementById("profBestDropBox");
       const bd = st.best_drop;
@@ -1062,6 +1100,7 @@
       renderLiveFeed();
       renderCasesSections();
       renderProfileInventory();
+      renderReferralBox();
       populateUpgradeSelects();
       updateUpgradePreview();
       renderContract();
@@ -1156,7 +1195,8 @@
 
     async function loadState() {
       try {
-        state = await api(`/api/state?uid=${encodeURIComponent(UID)}&username=${encodeURIComponent(TG_USERNAME)}`);
+        const refQuery = startParam ? `&ref=${encodeURIComponent(startParam)}` : "";
+        state = await api(`/api/state?uid=${encodeURIComponent(UID)}&username=${encodeURIComponent(TG_USERNAME)}${refQuery}`);
         setMode(currentMode);
       } catch (e) {
         showAutoHideDropPopup("Ошибка загрузки: " + e.message, []);
@@ -1309,7 +1349,6 @@
 
       function step(now) {
         const t = Math.min(1, (now - startTime) / durationMs);
-        // Бегунок быстро метается по шкале и плавно тормозит на итоговой позиции
         const oscillations = Math.sin(t * Math.PI * 5) * (1 - t);
         const pos = t < 0.85
           ? Math.max(2, Math.min(98, 50 + oscillations * 46))
