@@ -1,0 +1,348 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>CS2 Case Opener</title>
+  <script src="https://telegram.org/js/telegram-web-app.js"></script>
+  <style>
+    :root {
+      --bg: #0f131a;
+      --card: #181e29;
+      --card-2: #202837;
+      --text: #eef2f7;
+      --muted: #9aa5b4;
+      --accent: #4f8cff;
+      --ok: #2ecc71;
+      --warn: #f39c12;
+      --bad: #e74c3c;
+    }
+    * { box-sizing: border-box; font-family: system-ui, -apple-system, sans-serif; }
+    body { margin: 0; background: var(--bg); color: var(--text); padding: 14px; }
+    .top {
+      display: flex; justify-content: space-between; align-items: center; gap: 10px;
+      background: var(--card); padding: 12px 14px; border-radius: 12px; margin-bottom: 12px;
+    }
+    .balance { font-weight: 700; font-size: 16px; color: #7bed9f; }
+    .btn {
+      background: var(--accent); color: #fff; border: 0; border-radius: 10px;
+      padding: 8px 12px; font-weight: 600; cursor: pointer;
+    }
+    .btn:disabled { opacity: 0.5; cursor: not-allowed; }
+    .btn-sec { background: var(--card-2); color: var(--text); }
+    .btn-warn { background: var(--warn); color: #111; }
+    .tabs { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin-bottom: 12px; }
+    .tab {
+      background: var(--card); color: var(--muted); border: 0; border-radius: 10px;
+      padding: 10px 6px; font-weight: 600; cursor: pointer;
+    }
+    .tab.active { background: var(--accent); color: #fff; }
+    .panel { display: none; }
+    .panel.active { display: block; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; }
+    .item-card {
+      background: var(--card); border-radius: 12px; padding: 10px;
+      display: flex; flex-direction: column; justify-content: space-between; gap: 8px;
+      border: 1px solid transparent;
+    }
+    .item-card.selected { border-color: var(--accent); }
+    .item-card img { width: 100%; height: 95px; object-fit: contain; background: var(--card-2); border-radius: 8px; }
+    .name { font-size: 13px; font-weight: 600; }
+    .price { font-size: 13px; color: #7bed9f; font-weight: 700; }
+    .muted { color: var(--muted); font-size: 12px; }
+    .roulette-box {
+      background: var(--card); border-radius: 12px; padding: 12px; margin-bottom: 12px; overflow: hidden;
+    }
+    .roulette-track { display: flex; gap: 8px; transition: transform 2.4s cubic-bezier(0.12, 0.8, 0.2, 1); }
+    .reel-card {
+      min-width: 110px; background: var(--card-2); border-radius: 8px; padding: 8px; text-align: center;
+    }
+    .reel-card img { width: 84px; height: 64px; object-fit: contain; }
+    .status { background: var(--card); padding: 10px 12px; border-radius: 10px; margin-bottom: 12px; font-size: 14px; }
+    select, input {
+      width: 100%; padding: 9px; border-radius: 10px; border: 1px solid #2e394d;
+      background: var(--card-2); color: var(--text); margin-bottom: 8px;
+    }
+  </style>
+</head>
+<body>
+  <div class="top">
+    <div>
+      <div class="muted" id="uidLabel">ID: ...</div>
+      <div class="balance" id="balanceLabel">$0.00</div>
+    </div>
+    <button class="btn btn-warn" id="bonusBtn" onclick="claimBonus()">Бонус +$200</button>
+  </div>
+
+  <div class="status" id="statusBox">Загрузка данных...</div>
+
+  <div class="tabs">
+    <button class="tab active" onclick="switchTab('cases', this)">Кейсы</button>
+    <button class="tab" onclick="switchTab('upgrade', this)">Апгрейд</button>
+    <button class="tab" onclick="switchTab('contract', this)">Контракт</button>
+    <button class="tab" onclick="switchTab('inv', this)">Инвентарь</button>
+  </div>
+
+  <div class="panel active" id="panel-cases">
+    <div class="roulette-box" id="rouletteBox" style="display:none;">
+      <div class="roulette-track" id="rouletteTrack"></div>
+    </div>
+    <div class="grid" id="casesGrid"></div>
+  </div>
+
+  <div class="panel" id="panel-upgrade">
+    <div class="item-card" style="gap:10px;">
+      <div class="name">Апгрейд предмета</div>
+      <label class="muted">Выбери предмет из инвентаря:</label>
+      <select id="upgradeSourceSelect"></select>
+      <label class="muted">Выбери желаемый предмет:</label>
+      <select id="upgradeTargetSelect"></select>
+      <label class="muted">Доплата балансом ($):</label>
+      <input type="number" id="upgradeExtraCash" value="0" min="0" step="10" />
+      <button class="btn" id="upgradeBtn" onclick="doUpgrade()">Крутить апгрейд</button>
+    </div>
+  </div>
+
+  <div class="panel" id="panel-contract">
+    <div class="status">Выбери от 3 до 10 предметов из инвентаря (выбрано: <span id="contractCount">0</span>)</div>
+    <button class="btn" style="width:100%; margin-bottom:10px;" onclick="doContract()">Создать контракт</button>
+    <div class="grid" id="contractGrid"></div>
+  </div>
+
+  <div class="panel" id="panel-inv">
+    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
+      <div class="name">Твой инвентарь</div>
+      <button class="btn btn-sec" onclick="sellAll()">Продать всё</button>
+    </div>
+    <div class="grid" id="invGrid"></div>
+  </div>
+
+  <script>
+    const tg = window.Telegram && window.Telegram.WebApp;
+    if (tg) { tg.ready(); tg.expand(); }
+
+    const API_BASE = window.location.origin;
+    const UID = String((tg && tg.initDataUnsafe && tg.initDataUnsafe.user && tg.initDataUnsafe.user.id) || localStorage.getItem("cs2_demo_uid") || (() => {
+      const id = "u_" + Math.floor(100000 + Math.random() * 900000);
+      localStorage.setItem("cs2_demo_uid", id);
+      return id;
+    })());
+
+    let state = { balance: 0, inventory: [], cases: [], upgrade_pool: [], last_bonus: 0 };
+    let selectedContractIds = new Set();
+
+    function setStatus(msg) {
+      document.getElementById("statusBox").textContent = msg;
+    }
+
+    function switchTab(name, btn) {
+      document.querySelectorAll(".tab").forEach(t => t.classList.remove("active"));
+      document.querySelectorAll(".panel").forEach(p => p.classList.remove("active"));
+      if (btn) btn.classList.add("active");
+      document.getElementById("panel-" + name).classList.add("active");
+    }
+
+    async function api(path, body = null) {
+      const opts = body ? {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ uid: UID, ...body })
+      } : {};
+      const res = await fetch(`${API_BASE}${path}`, opts);
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "Ошибка запроса");
+      return data;
+    }
+
+    function renderAll() {
+      document.getElementById("uidLabel").textContent = "ID: " + UID;
+      document.getElementById("balanceLabel").textContent = "$" + Number(state.balance || 0).toFixed(2);
+
+      const casesGrid = document.getElementById("casesGrid");
+      casesGrid.innerHTML = "";
+      (state.cases || []).forEach(c => {
+        const card = document.createElement("div");
+        card.className = "item-card";
+        const previewImg = (c.items && c.items[0] && c.items[0].image) || "";
+        card.innerHTML = `
+          <img src="${previewImg}" alt="${c.name}" />
+          <div class="name">${c.name}</div>
+          <div class="price">$${c.price}</div>
+          <button class="btn" onclick="openCase('${c.id}')">Открыть</button>
+        `;
+        casesGrid.appendChild(card);
+      });
+
+      const invGrid = document.getElementById("invGrid");
+      invGrid.innerHTML = "";
+      (state.inventory || []).forEach(it => {
+        const card = document.createElement("div");
+        card.className = "item-card";
+        card.innerHTML = `
+          <img src="${it.image}" alt="${it.name}" />
+          <div class="name">${it.name}</div>
+          <div class="price">$${Number(it.price).toFixed(2)}</div>
+          <button class="btn btn-sec" onclick="sellItem('${it.id}')">Продать</button>
+        `;
+        invGrid.appendChild(card);
+      });
+
+      const srcSel = document.getElementById("upgradeSourceSelect");
+      srcSel.innerHTML = "";
+      (state.inventory || []).forEach(it => {
+        const opt = document.createElement("option");
+        opt.value = it.id;
+        opt.textContent = `${it.name} ($${Number(it.price).toFixed(2)})`;
+        srcSel.appendChild(opt);
+      });
+
+      const tgtSel = document.getElementById("upgradeTargetSelect");
+      tgtSel.innerHTML = "";
+      (state.upgrade_pool || []).forEach(t => {
+        const opt = document.createElement("option");
+        opt.value = t.name;
+        opt.textContent = `${t.name} ($${Number(t.price).toFixed(2)})`;
+        tgtSel.appendChild(opt);
+      });
+
+      const cGrid = document.getElementById("contractGrid");
+      cGrid.innerHTML = "";
+      document.getElementById("contractCount").textContent = selectedContractIds.size;
+      (state.inventory || []).forEach(it => {
+        const isSel = selectedContractIds.has(it.id);
+        const card = document.createElement("div");
+        card.className = "item-card" + (isSel ? " selected" : "");
+        card.onclick = () => {
+          if (selectedContractIds.has(it.id)) selectedContractIds.delete(it.id);
+          else if (selectedContractIds.size < 10) selectedContractIds.add(it.id);
+          renderAll();
+        };
+        card.innerHTML = `
+          <img src="${it.image}" alt="${it.name}" />
+          <div class="name">${it.name}</div>
+          <div class="price">$${Number(it.price).toFixed(2)}</div>
+          <div class="muted">${isSel ? "Выбрано" : "Нажми для выбора"}</div>
+        `;
+        cGrid.appendChild(card);
+      });
+    }
+
+    async function loadState() {
+      try {
+        state = await api(`/api/state?uid=${encodeURIComponent(UID)}`);
+        renderAll();
+        setStatus("Готово! Выбирай кейс или действие.");
+      } catch (e) {
+        setStatus("Ошибка: " + e.message);
+      }
+    }
+
+    async function openCase(caseId) {
+      try {
+        setStatus("Открываем кейс...");
+        const data = await api("/api/open", { case_id: caseId });
+        const box = document.getElementById("rouletteBox");
+        const track = document.getElementById("rouletteTrack");
+        box.style.display = "block";
+        track.style.transition = "none";
+        track.style.transform = "translateX(0px)";
+        track.innerHTML = "";
+
+        (data.roulette || []).forEach(it => {
+          const el = document.createElement("div");
+          el.className = "reel-card";
+          el.innerHTML = `<img src="${it.image}" /><div class="name">${it.name}</div><div class="price">$${it.price}</div>`;
+          track.appendChild(el);
+        });
+
+        requestAnimationFrame(() => {
+          requestAnimationFrame(() => {
+            track.style.transition = "transform 2.2s cubic-bezier(0.12, 0.8, 0.2, 1)";
+            track.style.transform = "translateX(-2400px)";
+          });
+        });
+
+        setTimeout(() => {
+          state.balance = data.balance;
+          state.inventory = data.inventory;
+          renderAll();
+          setStatus(`Выпало: ${data.drop.name} ($${Number(data.drop.price).toFixed(2)})`);
+        }, 2300);
+      } catch (e) {
+        setStatus("Ошибка: " + e.message);
+      }
+    }
+
+    async function sellItem(itemId) {
+      try {
+        const data = await api("/api/sell", { item_id: itemId });
+        state.balance = data.balance;
+        state.inventory = data.inventory;
+        renderAll();
+        setStatus("Предмет продан.");
+      } catch (e) {
+        setStatus("Ошибка: " + e.message);
+      }
+    }
+
+    async function sellAll() {
+      try {
+        const data = await api("/api/sell_all", {});
+        state.balance = data.balance;
+        state.inventory = data.inventory;
+        renderAll();
+        setStatus(`Продано на $${Number(data.sold_sum || 0).toFixed(2)}`);
+      } catch (e) {
+        setStatus("Ошибка: " + e.message);
+      }
+    }
+
+    async function claimBonus() {
+      try {
+        const data = await api("/api/bonus", {});
+        state.balance = data.balance;
+        state.last_bonus = data.last_bonus;
+        renderAll();
+        setStatus("Ежедневный бонус +$200 получен!");
+      } catch (e) {
+        setStatus("Бонус: " + e.message);
+      }
+    }
+
+    async function doUpgrade() {
+      const itemId = document.getElementById("upgradeSourceSelect").value;
+      const targetName = document.getElementById("upgradeTargetSelect").value;
+      const extraCash = Number(document.getElementById("upgradeExtraCash").value || 0);
+      if (!itemId) return setStatus("В инвентаре нет предметов для апгрейда.");
+      try {
+        const data = await api("/api/upgrade", { item_id: itemId, target_name: targetName, extra_cash: extraCash });
+        state.balance = data.balance;
+        state.inventory = data.inventory;
+        renderAll();
+        setStatus(data.success
+          ? `Успех (${data.chance}%)! Получен ${data.won_item.name}`
+          : `Неудача (${data.chance}%, выпало ${data.roll}%). Предмет сгорел.`);
+      } catch (e) {
+        setStatus("Ошибка: " + e.message);
+      }
+    }
+
+    async function doContract() {
+      const ids = Array.from(selectedContractIds);
+      if (ids.length < 3) return setStatus("Выбери минимум 3 предмета.");
+      try {
+        const data = await api("/api/contract", { item_ids: ids });
+        selectedContractIds.clear();
+        state.balance = data.balance;
+        state.inventory = data.inventory;
+        renderAll();
+        setStatus(`Контракт выполнен! Получен ${data.crafted.name} за $${Number(data.crafted.price).toFixed(2)}`);
+      } catch (e) {
+        setStatus("Ошибка: " + e.message);
+      }
+    }
+
+    loadState();
+  </script>
+</body>
+</html>
