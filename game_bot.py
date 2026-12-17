@@ -424,8 +424,7 @@ def print_header(game: CaserrGame) -> None:
 def menu_topup(game: CaserrGame) -> None:
     now = time.time()
     free_rem = max(0.0, FREE_TOPUP_COOLDOWN_SEC - (now - game.last_free_topup_at))
-    print("
---- [ПОВЕРХ ВСЕХ ОКОН] Пополнение баланса ---")
+    print("--- [ПОВЕРХ ВСЕХ ОКОН] Пополнение баланса ---")
     if free_rem == 0:
         print(f"1. Просто пополнить (без доната): +{FREE_TOPUP_AMOUNT} ₽ (доступно сейчас)")
     else:
@@ -450,13 +449,11 @@ def menu_cases(game: CaserrGame) -> None:
     standard = [c for c in CASES if not c.is_all_in]
     all_in_list = [c for c in CASES if c.is_all_in]
 
-    print("
---- Основные кейсы ---")
+    print("--- Основные кейсы ---")
     for idx, c in enumerate(standard, 1):
         print(f"{idx}. {c.name} — {c.price} ₽ ({c.description})")
 
-    print("
---- Ва-банк ---")
+    print("--- Ва-банк ---")
     for offset, c in enumerate(all_in_list, len(standard) + 1):
         print(f"{offset}. {c.name} — {c.price} ₽ ({c.description})")
 
@@ -470,8 +467,7 @@ def menu_cases(game: CaserrGame) -> None:
         return
 
     case = CASES[c_idx]
-    print(f"
-Кейс: {case.name} (Цена: {case.price} ₽)")
+    print(f"Кейс: {case.name} (Цена: {case.price} ₽)")
     print("Содержимое кейса:")
     total_w = sum(i.weight for i in case.items)
     for item in case.items:
@@ -483,8 +479,7 @@ def menu_cases(game: CaserrGame) -> None:
     turbo = input("Турбо-спин? (y/н): ").strip().lower() in ("y", "д", "yes", "да", "1")
 
     ok, msg, dropped = game.open_case(case, count=count, turbo=turbo)
-    print("
-" + msg)
+    print(" + msg")
     if ok and dropped:
         print("Выпало:")
         for d in dropped:
@@ -494,16 +489,14 @@ def menu_cases(game: CaserrGame) -> None:
 def menu_inventory(game: CaserrGame) -> None:
     while True:
         total_val = sum(i.price for i in game.inventory)
-        print(f"
---- Инвентарь (Предметов: {len(game.inventory)} | Сумма: {total_val} ₽) ---")
+        print(f"--- Инвентарь (Предметов: {len(game.inventory)} | Сумма: {total_val} ₽) ---")
         if not game.inventory:
             print("Инвентарь пуст.")
             return
         for idx, item in enumerate(game.inventory, 1):
             print(f"{idx}. {item.name} — {item.price} ₽ [{item.rarity}]")
 
-        print(f"
-[s <номер>] Продать предмет по номеру | [all] Продать всё ({total_val} ₽) | [0] Назад")
+        print(f"[s <номер>] Продать предмет по номеру | [all] Продать всё ({total_val} ₽) | [0] Назад")
         cmd = input("Команда: ").strip().lower()
         if cmd == "0":
             return
@@ -527,8 +520,7 @@ def menu_upgrade(game: CaserrGame) -> None:
 Инвентарь пуст — нет предмета для апгрейда.")
         return
 
-    print("
---- Апгрейд (бегунок) ---")
+    print("--- Апгрейд (бегунок) ---")
     for idx, item in enumerate(game.inventory, 1):
         print(f"{idx}. {item.name} ({item.price} ₽)")
 
@@ -541,8 +533,7 @@ def menu_upgrade(game: CaserrGame) -> None:
         print("Предмет не найден.")
         return
 
-    print("
-Доступные цели для апгрейда:")
+    print("Доступные цели для апгрейда:")
     for idx, skin in enumerate(ALL_CATALOG, 1):
         print(f"{idx}. {skin.name} ({skin.price} ₽)")
 
@@ -574,8 +565,7 @@ def menu_contract(game: CaserrGame) -> None:
 Для контракта нужно минимум 3 предмета в инвентаре.")
         return
 
-    print("
---- Контракты обмена (от 3 до 10 предметов) ---")
+    print("--- Контракты обмена (от 3 до 10 предметов) ---")
     for idx, item in enumerate(game.inventory, 1):
         print(f"{idx}. {item.name} — {item.price} ₽")
 
