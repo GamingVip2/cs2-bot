@@ -44,6 +44,17 @@
     }
     .balance { font-weight: 700; font-size: 16px; color: #7bed9f; }
 
+    .promo-banner {
+      background: var(--card); border: 1px solid #2a374e; border-radius: 12px;
+      padding: 8px 12px; margin-bottom: 10px;
+      display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px;
+      font-size: 12px;
+    }
+    .promo-code-badge {
+      background: rgba(243, 156, 18, 0.16); color: #ffb84d; border: 1px solid rgba(243, 156, 18, 0.45);
+      padding: 3px 8px; border-radius: 8px; font-weight: 800; cursor: pointer;
+    }
+
     .live-feed-wrap {
       background: var(--card); border: 1px solid #253044; border-radius: 12px;
       padding: 8px 10px; margin-bottom: 10px; overflow: hidden;
@@ -68,15 +79,6 @@
     .live-skin { font-size: 11px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     .live-meta { font-size: 10px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
-    .mode-bar { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
-    .mode-pill {
-      background: var(--card); color: var(--muted); border: 1px solid #283246;
-      border-radius: 999px; padding: 6px 10px; font-size: 12px; font-weight: 600; cursor: pointer;
-    }
-    .mode-pill.active {
-      background: rgba(79, 140, 255, 0.18); color: #fff; border-color: var(--accent);
-    }
-
     .btn {
       background: var(--accent); color: #fff; border: 0; border-radius: 10px;
       padding: 8px 12px; font-weight: 600; cursor: pointer; transition: transform 0.1s ease;
@@ -87,10 +89,10 @@
     .btn-warn { background: var(--warn); color: #111; }
     .btn-ok { background: var(--ok); color: #0c1710; }
 
-    .tabs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-bottom: 12px; }
+    .tabs { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin-bottom: 12px; }
     .tab {
       background: var(--card); color: var(--muted); border: 0; border-radius: 10px;
-      padding: 10px 6px; font-weight: 600; cursor: pointer;
+      padding: 10px 6px; font-weight: 600; cursor: pointer; font-size: 13px;
     }
     .tab.active { background: var(--accent); color: #fff; }
     .panel { display: none; }
@@ -148,6 +150,26 @@
       border-radius: 8px; padding: 5px 8px; font-size: 11px; flex-shrink: 0;
     }
     .mini-chip img { width: 32px; height: 24px; object-fit: contain; }
+
+    .battle-card {
+      background: var(--card); border: 1px solid #293448; border-radius: 12px;
+      padding: 12px; margin-bottom: 10px;
+    }
+    .battle-players {
+      display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 8px; margin-top: 8px;
+    }
+    .battle-slot {
+      background: var(--card-2); border: 1px solid #2f3c53; border-radius: 10px;
+      padding: 8px; text-align: center;
+    }
+    .battle-slot.winner { border-color: #2ecc71; background: rgba(46, 204, 113, 0.12); }
+    .battle-slot img { width: 64px; height: 44px; object-fit: contain; margin: 4px auto; display: block; }
+
+    .lb-row {
+      display: flex; justify-content: space-between; align-items: center; gap: 8px;
+      background: var(--card-2); border-radius: 10px; padding: 8px 10px; margin-bottom: 6px;
+      font-size: 12px;
+    }
 
     .drop-popup {
       position: fixed; top: 18px; left: 50%; transform: translateX(-50%);
@@ -256,12 +278,8 @@
       padding: 10px 12px; margin-bottom: 10px;
       display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px;
     }
-    .ref-row {
-      display: flex; gap: 6px; margin-top: 8px;
-    }
-    .ref-row input {
-      margin-bottom: 0; font-size: 12px;
-    }
+    .ref-row { display: flex; gap: 6px; margin-top: 8px; }
+    .ref-row input { margin-bottom: 0; font-size: 12px; }
   </style>
 </head>
 <body>
@@ -283,8 +301,16 @@
     </button>
     <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap; justify-content:flex-end;">
       <button class="btn btn-ok" type="button" onclick="openTopupChoiceModal()">Пополнить</button>
-      <button class="btn btn-warn" type="button" onclick="openBonusPopup()">Бонус +200 ₽</button>
+      <button class="btn btn-warn" id="topBonusBtn" type="button" onclick="claimBonus()">Бонус +200 ₽</button>
     </div>
+  </div>
+
+  <div class="promo-banner">
+    <div>
+      🎁 Промокод на 5 мин: <span class="promo-code-badge" id="promoCodeBadge" onclick="applyPromoToStars()">---</span>
+      <span class="muted" id="promoBonusInfo"></span>
+    </div>
+    <div class="muted" id="promoTimerInfo">05:00</div>
   </div>
 
   <div class="live-feed-wrap">
@@ -295,24 +321,40 @@
     <div class="live-track" id="liveTrack"></div>
   </div>
 
-  <div class="mode-bar" id="modeBar">
-    <button class="mode-pill active" data-mode="default" onclick="setMode('default')">🎰 Все кейсы</button>
-    <button class="mode-pill" data-mode="all_in" onclick="setMode('all_in')">🎲 Ва-банк</button>
-    <button class="mode-pill" data-mode="sandbox" onclick="setMode('sandbox')">🧪 Песочница</button>
-  </div>
-
   <div class="tabs">
     <button class="tab active" type="button" onclick="switchTab('cases', this)">Кейсы</button>
+    <button class="tab" type="button" onclick="switchTab('battles', this)">Батлы</button>
     <button class="tab" type="button" onclick="switchTab('upgrade', this)">Апгрейд</button>
     <button class="tab" type="button" onclick="switchTab('contract', this)">Контракт</button>
   </div>
 
   <div class="panel active" id="panel-cases">
-    <div class="section-title" id="sectionClassicTitle">📦 Подборка кейсов CASERR</div>
+    <div class="section-title">📦 Кейсы CASERR</div>
     <div class="grid" id="classicCasesGrid"></div>
 
-    <div class="section-title" id="sectionAllInTitle">🎲 Ва-банк — Попытай удачу! Может именно ты окажешься самым везучим и выбьешь дорогой дроп</div>
-    <div class="grid" id="allInCasesGrid"></div>
+    <div class="section-title">⚡ Высокий риск — крупный дроп с повышенным разбросом</div>
+    <div class="grid" id="highRiskCasesGrid"></div>
+
+    <div class="section-title">🏆 Рейтинг лучшего дропа за день</div>
+    <div id="leaderboardBox"></div>
+  </div>
+
+  <div class="panel" id="panel-battles">
+    <div class="battle-card">
+      <div class="name">⚔️ Создать батл кейсов</div>
+      <div class="muted" style="margin-bottom:8px;">Победитель забирает все выбитые предметы участников</div>
+      <label class="muted">Выбери кейс:</label>
+      <select id="battleCaseSelect"></select>
+      <label class="muted">Игроков в комнате:</label>
+      <select id="battlePlayersSelect">
+        <option value="2">1 на 1 (2 игрока)</option>
+        <option value="4">4 игрока</option>
+      </select>
+      <button class="btn" id="createBattleBtn" type="button" style="width:100%;" onclick="createBattle()">Создать батл</button>
+    </div>
+
+    <div class="section-title">🔥 Активные и завершённые батлы</div>
+    <div id="battlesListBox"></div>
   </div>
 
   <div class="panel" id="panel-upgrade">
@@ -451,7 +493,7 @@
         <div class="muted" style="margin-bottom:8px;">Курс: <b>1 звезда = 50 ₽</b> • Начисление только после оплаты счёта в Telegram</div>
         <label class="muted">Количество звёзд (★):</label>
         <input type="number" id="starsAmountInput" value="10" min="1" max="10000" oninput="recalcStarsPreview()" />
-        <label class="muted">Промокод на +% к пополнению:</label>
+        <label class="muted">Промокод (5%–25%, действует 5 мин):</label>
         <input type="text" id="starsPromoInput" placeholder="Код промокода" maxlength="6" oninput="recalcStarsPreview()" />
         <div class="name" id="starsCalcPreview" style="margin-bottom:10px; color:#7bed9f;">К зачислению: 500 ₽</div>
         <button class="btn btn-warn" id="starsPayBtn" type="button" style="width:100%;" onclick="confirmStarsTopup()">Оплатить звёздами в Telegram</button>
@@ -488,13 +530,6 @@
         </div>
 
         <div class="p-box">
-          <div class="name">TRADE URL</div>
-          <div class="muted" style="margin-bottom:8px;">Ссылка для обмена/вывода предметов</div>
-          <input type="text" id="profTradeInput" placeholder="https://steamcommunity.com/tradeoffer/new/..." />
-          <button class="btn" type="button" style="width:100%;" onclick="saveProfile()">Сохранить Trade URL</button>
-        </div>
-
-        <div class="p-box">
           <div class="name">ЛУЧШИЙ ДРОП</div>
           <div id="profBestDropBox" style="margin-top:8px;">
             <div class="muted">Пока нет выбитых предметов</div>
@@ -518,13 +553,6 @@
             </div>
           </div>
         </div>
-
-        <div class="p-box">
-          <div class="name">E-MAIL АККАУНТА</div>
-          <div class="muted" style="margin-bottom:8px;">Почта для уведомлений</div>
-          <input type="email" id="profEmailInput" placeholder="name@example.com" />
-          <button class="btn btn-sec" type="button" style="width:100%;" onclick="saveProfile()">Сохранить E-mail</button>
-        </div>
       </div>
 
       <div class="section-title">🎒 Инвентарь аккаунта</div>
@@ -542,7 +570,6 @@
 
     const tgUser = tg && tg.initDataUnsafe && tg.initDataUnsafe.user;
     const urlParams = new URLSearchParams(window.location.search);
-    const initialMode = urlParams.get("mode") || "default";
     const startParam = (tg && tg.initDataUnsafe && tg.initDataUnsafe.start_param) || urlParams.get("ref") || "";
 
     const API_BASE = window.location.origin;
@@ -555,18 +582,18 @@
     const TG_USERNAME = String((tgUser && (tgUser.username ? "@" + tgUser.username : tgUser.first_name)) || ("@user_" + UID.slice(-4)));
 
     let state = {
-      balance: 0, inventory: [], cases: [], upgrade_pool: [],
+      balance: 0, inventory: [], cases: [], upgrade_pool: [], battles: [], leaderboard: [],
       last_bonus: 0, last_free_topup: 0, free_topup_cooldown: 1200, free_topup_amount: 250,
       ref_link: "", referrals_count: 0, referral_earned: 0, referral_reward: 1000,
-      quest_opens: 0, quest_claimed: false, trade_url: "", email: "",
+      quest_opens: 0, quest_claimed: false,
       stats: {}, promo: null, live_feed: [], star_rate: 50
     };
-    let currentMode = initialMode;
     let selectedContractIds = new Set();
     let activeCaseId = null;
     let spinCount = 1;
     let isSpinning = false;
     let isActionBusy = false;
+    let isBonusBusy = false;
     let dropPopupTimer = null;
 
     function safeImg(src) {
@@ -575,6 +602,16 @@
 
     function fmtRub(val) {
       return `${Number(val || 0).toFixed(0)} ₽`;
+    }
+
+    function setBalanceEverywhere(val) {
+      if (typeof val === "undefined" || val === null || Number.isNaN(Number(val))) return;
+      state.balance = Number(val);
+      const txt = fmtRub(state.balance);
+      const mainEl = document.getElementById("balanceLabel");
+      if (mainEl) mainEl.textContent = txt;
+      const profEl = document.getElementById("profBalance");
+      if (profEl) profEl.textContent = txt;
     }
 
     function formatHMS(secLeft) {
@@ -619,6 +656,153 @@
       dropPopupTimer = setTimeout(() => {
         hideDropPopup();
       }, 3200);
+    }
+
+    function renderPromoBanner() {
+      const p = state.promo || {};
+      const codeEl = document.getElementById("promoCodeBadge");
+      const infoEl = document.getElementById("promoBonusInfo");
+      const timerEl = document.getElementById("promoTimerInfo");
+      if (!p.code) return;
+      codeEl.textContent = p.code;
+      infoEl.textContent = p.already_used ? `(+${p.bonus_pct}% использован)` : `(+${p.bonus_pct}% к пополнению)`;
+      const left = Math.max(0, Number(p.expires_at || 0) - Math.floor(Date.now() / 1000));
+      timerEl.textContent = formatMS(left);
+    }
+
+    function applyPromoToStars() {
+      const p = state.promo || {};
+      if (!p.code) return;
+      const inp = document.getElementById("starsPromoInput");
+      if (inp) inp.value = p.code;
+      openStarsModal();
+    }
+
+    function renderLeaderboard() {
+      const box = document.getElementById("leaderboardBox");
+      if (!box) return;
+      const lb = state.leaderboard || [];
+      if (!lb.length) {
+        box.innerHTML = `<div class="muted">Пока нет дропов за сегодня. Открой кейс, чтобы занять топ!</div>`;
+        return;
+      }
+      box.innerHTML = "";
+      lb.forEach((row, idx) => {
+        const el = document.createElement("div");
+        el.className = "lb-row";
+        el.innerHTML = `
+          <div><b>#${idx + 1} ${row.nickname}</b> <span class="muted">• ${row.skin_name} (кейсов: ${row.opened_cases})</span></div>
+          <div class="price">${fmtRub(row.price)}</div>
+        `;
+        box.appendChild(el);
+      });
+    }
+
+    function populateBattleCaseSelect() {
+      const sel = document.getElementById("battleCaseSelect");
+      if (!sel) return;
+      const prev = sel.value;
+      sel.innerHTML = "";
+      (state.cases || []).forEach(c => {
+        const opt = document.createElement("option");
+        opt.value = c.id;
+        opt.textContent = `${c.name} — ${fmtRub(c.price)}`;
+        sel.appendChild(opt);
+      });
+      if (prev && Array.from(sel.options).some(o => o.value === prev)) sel.value = prev;
+    }
+
+    function renderBattles() {
+      populateBattleCaseSelect();
+      const box = document.getElementById("battlesListBox");
+      if (!box) return;
+      const list = state.battles || [];
+      if (!list.length) {
+        box.innerHTML = `<div class="muted">Активных батлов пока нет. Создай первый выше!</div>`;
+        return;
+      }
+      box.innerHTML = "";
+      list.forEach(b => {
+        const players = b.players || [];
+        const isJoined = players.some(p => String(p.uid) === String(UID));
+        const isFinished = b.status === "finished";
+        const card = document.createElement("div");
+        card.className = "battle-card";
+
+        const slotsHtml = players.map(p => {
+          const isWin = isFinished && String(p.uid) === String(b.winner_uid);
+          const dr = p.drop || {};
+          return `
+            <div class="battle-slot ${isWin ? "winner" : ""}">
+              <div class="name">${p.nickname} ${isWin ? "👑" : ""}</div>
+              <img src="${safeImg(dr.image)}" onerror="this.onerror=null;this.src=FALLBACK_IMG" />
+              <div class="muted">${dr.name || "Скин"}</div>
+              <div class="price">${fmtRub(p.total || 0)}</div>
+            </div>
+          `;
+        }).join("");
+
+        let actionsHtml = "";
+        if (!isFinished) {
+          const joinBtn = !isJoined
+            ? `<button class="btn" type="button" onclick="joinBattle('${b.id}', false)">Войти (${fmtRub(b.price)})</button>`
+            : "";
+          const botBtn = `<button class="btn btn-sec" type="button" onclick="joinBattle('${b.id}', true)">Заполнить ботами</button>`;
+          actionsHtml = `<div style="display:flex; gap:8px; flex-wrap:wrap; margin-top:10px;">${joinBtn}${botBtn}</div>`;
+        } else {
+          actionsHtml = `<div class="muted" style="margin-top:8px; color:#7bed9f;">Победитель: <b>${b.winner_nick || ""}</b></div>`;
+        }
+
+        card.innerHTML = `
+          <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
+            <div><b>${b.case_name}</b> <span class="muted">• ${players.length}/${b.max_players} игроков</span></div>
+            <div class="price">${fmtRub(b.price)}</div>
+          </div>
+          <div class="battle-players">${slotsHtml}</div>
+          ${actionsHtml}
+        `;
+        box.appendChild(card);
+      });
+    }
+
+    async function createBattle() {
+      if (isActionBusy) return;
+      const caseId = document.getElementById("battleCaseSelect").value;
+      const maxPlayers = Number(document.getElementById("battlePlayersSelect").value || 2);
+      if (!caseId) return;
+      isActionBusy = true;
+      try {
+        const res = await api("/api/battle/create", { case_id: caseId, max_players: maxPlayers });
+        setBalanceEverywhere(res.balance);
+        if (res.stats) state.stats = res.stats;
+        state.battles = res.battles || [];
+        renderBattles();
+        showAutoHideDropPopup("Батл создан! Ожидает игроков или ботов", []);
+      } catch (e) {
+        showAutoHideDropPopup("Ошибка: " + e.message, []);
+      } finally {
+        isActionBusy = false;
+      }
+    }
+
+    async function joinBattle(battleId, fillBots) {
+      if (isActionBusy) return;
+      isActionBusy = true;
+      try {
+        const res = await api("/api/battle/join", { battle_id: battleId, fill_bots: fillBots });
+        if (typeof res.balance !== "undefined" && res.balance !== null) setBalanceEverywhere(res.balance);
+        if (Array.isArray(res.inventory)) state.inventory = res.inventory;
+        if (res.leaderboard) state.leaderboard = res.leaderboard;
+        state.battles = res.battles || [];
+        renderAll();
+        if (res.battle && res.battle.winner_nick) {
+          showAutoHideDropPopup(`Победитель батла: ${res.battle.winner_nick}`, []);
+        }
+      } catch (e) {
+        showAutoHideDropPopup("Ошибка: " + e.message, []);
+      } finally {
+        isActionBusy = false;
+      }
     }
 
     function syncInventoryDependentUI() {
@@ -686,9 +870,8 @@
     async function claimFreeTopup() {
       try {
         const res = await api("/api/free_topup", {});
-        state.balance = res.balance;
+        setBalanceEverywhere(res.balance);
         state.last_free_topup = res.last_free_topup;
-        renderAll();
         updateTopupTimersUI();
         showAutoHideDropPopup(`Зачислено +${Number(res.added_rub || 250).toFixed(0)} ₽`, []);
       } catch (e) {
@@ -715,14 +898,16 @@
       const left = 86400 - (now - lastB);
       const disp = document.getElementById("bonusTimerDisplay");
       const btn = document.getElementById("bonusClaimModalBtn");
+      const topBtn = document.getElementById("topBonusBtn");
       if (left > 0) {
-        disp.textContent = `До следующего бонуса: ${formatHMS(left)}`;
-        btn.disabled = true;
-        btn.textContent = `Таймер: ${formatHMS(left)}`;
+        const hms = formatHMS(left);
+        if (disp) disp.textContent = `До следующего бонуса: ${hms}`;
+        if (btn) { btn.disabled = true; btn.textContent = `Таймер: ${hms}`; }
+        if (topBtn) { topBtn.disabled = true; topBtn.textContent = hms; }
       } else {
-        disp.textContent = "Бонус +200 ₽ доступен";
-        btn.disabled = false;
-        btn.textContent = "Забрать +200 ₽";
+        if (disp) disp.textContent = "Бонус +200 ₽ доступен";
+        if (btn) { btn.disabled = false; btn.textContent = "Забрать +200 ₽"; }
+        if (topBtn) { topBtn.disabled = false; topBtn.textContent = "Бонус +200 ₽"; }
       }
     }
 
@@ -772,11 +957,7 @@
         closeStarsModal();
         tg.openInvoice(invData.invoice_link, async (status) => {
           if (status === "paid") {
-            for (let i = 0; i < 4; i++) {
-              await loadState();
-              if (Number(state.balance) >= 0) break;
-              await new Promise(r => setTimeout(r, 400));
-            }
+            await loadState();
             showAutoHideDropPopup(`Оплачено ${stars} ★ — баланс обновлён`, []);
           } else {
             showAutoHideDropPopup("Оплата не завершена", []);
@@ -837,9 +1018,7 @@
       const st = state.stats || {};
       document.getElementById("profUsername").textContent = state.nickname || TG_USERNAME;
       document.getElementById("profUid").textContent = "TG ID: " + UID;
-      document.getElementById("profBalance").textContent = fmtRub(state.balance);
-      document.getElementById("profTradeInput").value = state.trade_url || "";
-      document.getElementById("profEmailInput").value = state.email || "";
+      setBalanceEverywhere(state.balance);
       document.getElementById("statOpened").textContent = st.opened_cases || 0;
       document.getElementById("statUpgrades").textContent = st.upgrades_count || 0;
       document.getElementById("statContracts").textContent = st.contracts_count || 0;
@@ -913,33 +1092,12 @@
       });
     }
 
-    async function saveProfile() {
-      try {
-        const trade_url = document.getElementById("profTradeInput").value.trim();
-        const email = document.getElementById("profEmailInput").value.trim();
-        const res = await api("/api/profile", { trade_url, email });
-        state.trade_url = res.trade_url;
-        state.email = res.email;
-        showAutoHideDropPopup("Профиль сохранён", []);
-      } catch (e) {
-        showAutoHideDropPopup("Ошибка: " + e.message, []);
-      }
-    }
-
-    function setMode(mode) {
-      currentMode = mode;
-      document.querySelectorAll(".mode-pill").forEach(p => {
-        p.classList.toggle("active", p.dataset.mode === mode);
-      });
-      renderCasesSections();
-      if (activeCaseId) updateModalControls();
-    }
-
     function switchTab(name, btn) {
       document.querySelectorAll(".tab").forEach(t => t.classList.remove("active"));
       document.querySelectorAll(".panel").forEach(p => p.classList.remove("active"));
       if (btn) btn.classList.add("active");
       document.getElementById("panel-" + name).classList.add("active");
+      if (name === "battles") renderBattles();
       if (name === "upgrade") {
         populateUpgradeSelects();
         updateUpgradePreview();
@@ -992,8 +1150,7 @@
       const c = getCaseById(activeCaseId);
       if (!c) return;
       const total = Number(c.price || 0) * spinCount;
-      document.getElementById("modalTotalPrice").textContent =
-        currentMode === "sandbox" ? `FREE (${spinCount}x Тест)` : `Итого: ${fmtRub(total)}`;
+      document.getElementById("modalTotalPrice").textContent = `Итого: ${fmtRub(total)}`;
       document.getElementById("modalSpinBtn").textContent =
         spinCount > 1 ? `Открыть ${spinCount}x` : "Открыть кейс";
       document.getElementById("modalSpinBtn").disabled = isSpinning;
@@ -1043,42 +1200,25 @@
       card.className = "item-card case-card";
       card.onclick = () => openCaseModal(c.id);
       const previewImg = safeImg(c.items && c.items[0] && c.items[0].image);
-      const priceText = currentMode === "sandbox" ? "FREE (Тест)" : fmtRub(c.price);
       card.innerHTML = `
         <img src="${previewImg}" onerror="this.onerror=null;this.src=FALLBACK_IMG" alt="${c.name}" />
         <div class="name">${c.name}</div>
-        <div class="price">${priceText}</div>
+        <div class="price">${fmtRub(c.price)}</div>
         <button class="btn" type="button" onclick="event.stopPropagation(); openCaseModal('${c.id}')">Открыть</button>
       `;
       return card;
     }
 
     function renderCasesSections() {
-      const allInGrid = document.getElementById("allInCasesGrid");
+      const riskGrid = document.getElementById("highRiskCasesGrid");
       const classicGrid = document.getElementById("classicCasesGrid");
-      const allInTitle = document.getElementById("sectionAllInTitle");
-      const classicTitle = document.getElementById("sectionClassicTitle");
-
-      allInGrid.innerHTML = "";
+      riskGrid.innerHTML = "";
       classicGrid.innerHTML = "";
 
-      const allInCases = (state.cases || []).filter(c => c.tag === "all_in");
-      const classicCases = (state.cases || []).filter(c => c.tag !== "all_in");
-
-      if (currentMode === "all_in") {
-        classicTitle.style.display = "none";
-        classicGrid.style.display = "none";
-        allInTitle.style.display = "block";
-        allInGrid.style.display = "grid";
-        allInCases.forEach(c => allInGrid.appendChild(createCaseCardElement(c)));
-      } else {
-        classicTitle.style.display = "block";
-        classicGrid.style.display = "grid";
-        allInTitle.style.display = "block";
-        allInGrid.style.display = "grid";
-        classicCases.forEach(c => classicGrid.appendChild(createCaseCardElement(c)));
-        allInCases.forEach(c => allInGrid.appendChild(createCaseCardElement(c)));
-      }
+      const riskCases = (state.cases || []).filter(c => c.tag === "high_risk");
+      const classicCases = (state.cases || []).filter(c => c.tag !== "high_risk");
+      classicCases.forEach(c => classicGrid.appendChild(createCaseCardElement(c)));
+      riskCases.forEach(c => riskGrid.appendChild(createCaseCardElement(c)));
     }
 
     function populateUpgradeSelects() {
@@ -1113,12 +1253,13 @@
       const nick = state.nickname || TG_USERNAME;
       document.getElementById("avatarBadge").textContent = nick.replace(/^@/, "").slice(0, 2).toUpperCase() || "CS";
       document.getElementById("uidLabel").textContent = `${nick} • Профиль`;
-      document.getElementById("balanceLabel").textContent = fmtRub(state.balance);
-      const profBal = document.getElementById("profBalance");
-      if (profBal) profBal.textContent = fmtRub(state.balance);
+      setBalanceEverywhere(state.balance);
 
+      renderPromoBanner();
       renderLiveFeed();
       renderCasesSections();
+      renderLeaderboard();
+      renderBattles();
       renderProfileInventory();
       renderReferralBox();
       populateUpgradeSelects();
@@ -1142,7 +1283,7 @@
       document.getElementById("upgTgtName").textContent = tgtItem ? `${tgtItem.name} (${fmtRub(tgtItem.price)})` : "Цель";
 
       if (srcItem && tgtItem) {
-        const raw = ((Number(srcItem.price || 0) + extra) / Math.max(1, Number(tgtItem.price || 1))) * 0.80 * 100;
+        const raw = ((Number(srcItem.price || 0) + extra) / Math.max(1, Number(tgtItem.price || 1))) * 0.82 * 100;
         const chance = Math.max(0.5, Math.min(80, Number(raw.toFixed(1))));
         document.getElementById("upgChanceText").textContent = `${chance}%`;
         document.getElementById("upgChanceZone").style.width = `${chance}%`;
@@ -1165,8 +1306,8 @@
           sum += Number(it.price || 0);
         }
       });
-      const minOut = sum > 0 ? Math.max(1, Math.round(sum * 0.35)) : 0;
-      const maxOut = sum > 0 ? Math.max(minOut + 1, Math.round(sum * 1.35)) : 0;
+      const minOut = sum > 0 ? Math.max(1, Math.round(sum * 0.55)) : 0;
+      const maxOut = sum > 0 ? Math.max(minOut + 1, Math.round(sum * 2.15)) : 0;
 
       document.getElementById("contractCount").textContent = selectedContractIds.size;
       document.getElementById("contractTotalSum").textContent = fmtRub(sum);
@@ -1217,7 +1358,7 @@
       try {
         const refQuery = startParam ? `&ref=${encodeURIComponent(startParam)}` : "";
         state = await api(`/api/state?uid=${encodeURIComponent(UID)}&username=${encodeURIComponent(TG_USERNAME)}${refQuery}`);
-        setMode(currentMode);
+        renderAll();
       } catch (e) {
         showAutoHideDropPopup("Ошибка загрузки: " + e.message, []);
       }
@@ -1245,7 +1386,6 @@
       try {
         const data = await api("/api/open", {
           case_id: activeCaseId,
-          mode: currentMode,
           count: spinCount,
         });
 
@@ -1301,17 +1441,17 @@
         });
 
         setTimeout(() => {
-          state.balance = data.balance;
+          setBalanceEverywhere(data.balance);
           state.inventory = data.inventory;
           if (data.stats) state.stats = data.stats;
+          if (data.leaderboard) state.leaderboard = data.leaderboard;
           if (typeof data.quest_opens !== "undefined") state.quest_opens = data.quest_opens;
           if (typeof data.quest_claimed !== "undefined") state.quest_claimed = data.quest_claimed;
           if (data.live_feed) state.live_feed = data.live_feed;
           renderAll();
 
           const drops = data.drops || (data.drop ? [data.drop] : []);
-          const prefix = data.sandbox ? "[Песочница] " : "";
-          showAutoHideDropPopup(`${prefix}Выпало (${drops.length} шт.)`, drops);
+          showAutoHideDropPopup(`Выпало (${drops.length} шт.)`, drops);
 
           isSpinning = false;
           updateModalControls();
@@ -1326,7 +1466,7 @@
     async function sellItem(itemId) {
       try {
         const data = await api("/api/sell", { item_id: itemId });
-        state.balance = data.balance;
+        setBalanceEverywhere(data.balance);
         state.inventory = data.inventory;
         selectedContractIds.delete(String(itemId));
         renderAll();
@@ -1338,7 +1478,7 @@
     async function sellAll() {
       try {
         const data = await api("/api/sell_all", {});
-        state.balance = data.balance;
+        setBalanceEverywhere(data.balance);
         state.inventory = data.inventory;
         selectedContractIds.clear();
         renderAll();
@@ -1349,11 +1489,12 @@
     }
 
     async function claimBonus() {
+      if (isBonusBusy) return;
+      isBonusBusy = true;
       try {
         const data = await api("/api/bonus", {});
-        state.balance = data.balance;
+        setBalanceEverywhere(data.balance);
         state.last_bonus = data.last_bonus;
-        renderAll();
         updateBonusTimerUI();
         showAutoHideDropPopup("Бонус +200 ₽ получен!", []);
       } catch (e) {
@@ -1361,6 +1502,8 @@
           state.last_bonus = Math.floor(Date.now() / 1000) - (86400 - Number(e.left));
           updateBonusTimerUI();
         }
+      } finally {
+        isBonusBusy = false;
       }
     }
 
@@ -1401,14 +1544,14 @@
 
       try {
         const data = await api("/api/upgrade", { item_id: itemId, target_name: targetName, extra_cash: extraCash });
-        // Сразу убираем использованный предмет из селекта в реальном времени
         state.inventory = data.inventory || [];
-        state.balance = data.balance;
+        setBalanceEverywhere(data.balance);
         populateUpgradeSelects();
         updateUpgradePreview();
 
         runUpgradeSliderAnimation(data.roll, 1300, () => {
           if (data.stats) state.stats = data.stats;
+          if (data.leaderboard) state.leaderboard = data.leaderboard;
           if (data.live_feed) state.live_feed = data.live_feed;
           renderAll();
           document.getElementById("upgRollText").textContent = `• Ползунок: ${data.roll}%`;
@@ -1426,7 +1569,7 @@
         document.getElementById("upgradeBtn").disabled = false;
         if (e.code === "ITEM_NOT_FOUND") {
           if (Array.isArray(e.inventory)) state.inventory = e.inventory;
-          if (typeof e.balance !== "undefined") state.balance = e.balance;
+          if (typeof e.balance !== "undefined") setBalanceEverywhere(e.balance);
           selectedContractIds.delete(String(itemId));
           syncInventoryDependentUI();
           return;
@@ -1446,9 +1589,10 @@
       try {
         const data = await api("/api/contract", { item_ids: ids });
         selectedContractIds.clear();
-        state.balance = data.balance;
+        setBalanceEverywhere(data.balance);
         state.inventory = data.inventory;
         if (data.stats) state.stats = data.stats;
+        if (data.leaderboard) state.leaderboard = data.leaderboard;
         if (data.live_feed) state.live_feed = data.live_feed;
         renderAll();
         isActionBusy = false;
@@ -1464,6 +1608,7 @@
     setInterval(() => {
       updateBonusTimerUI();
       updateTopupTimersUI();
+      renderPromoBanner();
     }, 1000);
 
     setInterval(pollLiveFeed, 5000);
