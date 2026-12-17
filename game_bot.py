@@ -6,8 +6,8 @@ import random
 import time
 import aiohttp
 from aiohttp import web
-from aiogram import Bot, Dispatcher, Router
-from aiogram.types import Message, WebAppInfo, InlineKeyboardMarkup, InlineKeyboardButton
+from aiogram import Bot, Dispatcher, Router, F
+from aiogram.types import Message, CallbackQuery, WebAppInfo, InlineKeyboardMarkup, InlineKeyboardButton
 from aiogram.filters import CommandStart
 
 logging.basicConfig(level=logging.INFO)
@@ -72,12 +72,14 @@ def get_user(uid) -> dict:
             "balance": 500.0,
             "inventory": [],
             "last_bonus": 0,
+            "quest_claimed": False,
         }
         save_json_atomic(DB_FILE, DB)
     u = DB[key]
     u.setdefault("balance", 500.0)
     u.setdefault("inventory", [])
     u.setdefault("last_bonus", 0)
+    u.setdefault("quest_claimed", False)
     return u
 
 
@@ -87,41 +89,149 @@ def get_skin_image(name: str) -> str:
     return IMAGE_CACHE.get(name.strip().lower(), DEFAULT_IMG)
 
 
+MODES_INFO = {
+    "fresh": {
+        "title": "💥 Свежий дроп",
+        "desc": "Горячие кейсы с топовыми пушками — свежий пул и сочный лут.",
+    },
+    "quest": {
+        "title": "🏆 Ежедневный квест",
+        "desc": "Зашёл, выполнил условие, забрал бонус — забери награду за активность.",
+    },
+    "turbo": {
+        "title": "⏱ Турбо-спин",
+        "desc": "Быстрые прокруты без лишних пауз — моментальный разгон барабана.",
+    },
+    "all_in": {
+        "title": "🎲 Ва-банк",
+        "desc": "Крупная ставка на жирный редкий вынос — максимум риска и топ-скины.",
+    },
+    "sandbox": {
+        "title": "🧪 Песочница",
+        "desc": "Покрутить и прицениться без лишнего риска — бесплатно и без списания баланса.",
+    },
+}
+
 CASES = [
     {
         "id": "starter",
         "name": "Стартовый кейс",
+        "tag": "sandbox",
         "price": 100,
         "items": [
-            {"name": "P250 | Sand Dune", "rarity": "consumer", "price": 15, "chance": 45},
-            {"name": "AK-47 | Slate", "rarity": "restricted", "price": 140, "chance": 30},
+            {"name": "P250 | Sand Dune", "rarity": "consumer", "price": 15, "chance": 42},
+            {"name": "AK-47 | Slate", "rarity": "restricted", "price": 140, "chance": 32},
             {"name": "AWP | Atheris", "rarity": "classified", "price": 260, "chance": 17},
-            {"name": "AK-47 | Inheritance", "rarity": "covert", "price": 950, "chance": 7},
-            {"name": "Karambit | Doppler", "rarity": "knife", "price": 3200, "chance": 1},
+            {"name": "AK-47 | Inheritance", "rarity": "covert", "price": 950, "chance": 7.5},
+            {"name": "Karambit | Doppler", "rarity": "knife", "price": 3200, "chance": 1.5},
+        ],
+    },
+    {
+        "id": "fresh_drop",
+        "name": "Свежий дроп #1",
+        "tag": "fresh",
+        "price": 250,
+        "items": [
+            {"name": "Glock-18 | Vogue", "rarity": "classified", "price": 160, "chance": 38},
+            {"name": "MP9 | Starlight Protector", "rarity": "classified", "price": 220, "chance": 30},
+            {"name": "M4A1-S | Printstream", "rarity": "covert", "price": 820, "chance": 21},
+            {"name": "AK-47 | Inheritance", "rarity": "covert", "price": 950, "chance": 9},
+            {"name": "M9 Bayonet | Lore", "rarity": "knife", "price": 4100, "chance": 2},
         ],
     },
     {
         "id": "danger",
         "name": "Опасный кейс",
+        "tag": "fresh",
         "price": 350,
         "items": [
-            {"name": "MP9 | Starlight Protector", "rarity": "classified", "price": 220, "chance": 40},
-            {"name": "M4A1-S | Printstream", "rarity": "covert", "price": 820, "chance": 30},
-            {"name": "AWP | Asiimov", "rarity": "covert", "price": 1150, "chance": 19},
-            {"name": "Butterfly Knife | Fade", "rarity": "knife", "price": 4500, "chance": 11},
+            {"name": "MP9 | Starlight Protector", "rarity": "classified", "price": 220, "chance": 36},
+            {"name": "M4A1-S | Printstream", "rarity": "covert", "price": 820, "chance": 31},
+            {"name": "AWP | Asiimov", "rarity": "covert", "price": 1150, "chance": 21},
+            {"name": "Butterfly Knife | Fade", "rarity": "knife", "price": 4500, "chance": 12},
+        ],
+    },
+    {
+        "id": "ak_fever",
+        "name": "Калашников кейс",
+        "tag": "fresh",
+        "price": 450,
+        "items": [
+            {"name": "AK-47 | Slate", "rarity": "restricted", "price": 140, "chance": 30},
+            {"name": "AK-47 | Redline", "rarity": "classified", "price": 340, "chance": 34},
+            {"name": "AK-47 | Inheritance", "rarity": "covert", "price": 950, "chance": 25},
+            {"name": "AK-47 | Wild Lotus", "rarity": "covert", "price": 3800, "chance": 11},
+        ],
+    },
+    {
+        "id": "awp_sniper",
+        "name": "Снайперский кейс",
+        "tag": "turbo",
+        "price": 500,
+        "items": [
+            {"name": "AWP | Atheris", "rarity": "classified", "price": 260, "chance": 35},
+            {"name": "AWP | Neo-Noir", "rarity": "classified", "price": 390, "chance": 30},
+            {"name": "AWP | Asiimov", "rarity": "covert", "price": 1150, "chance": 25},
+            {"name": "AWP | Gungnir", "rarity": "covert", "price": 4600, "chance": 10},
+        ],
+    },
+    {
+        "id": "neon_night",
+        "name": "Неоновый кейс",
+        "tag": "turbo",
+        "price": 300,
+        "items": [
+            {"name": "USP-S | Neo-Noir", "rarity": "classified", "price": 210, "chance": 38},
+            {"name": "MP9 | Starlight Protector", "rarity": "classified", "price": 220, "chance": 32},
+            {"name": "M4A1-S | Printstream", "rarity": "covert", "price": 820, "chance": 22},
+            {"name": "Karambit | Doppler", "rarity": "knife", "price": 3200, "chance": 8},
+        ],
+    },
+    {
+        "id": "all_in_vault",
+        "name": "Кейс Ва-банк",
+        "tag": "all_in",
+        "price": 1000,
+        "items": [
+            {"name": "AWP | Asiimov", "rarity": "covert", "price": 1150, "chance": 42},
+            {"name": "Karambit | Doppler", "rarity": "knife", "price": 3200, "chance": 28},
+            {"name": "Butterfly Knife | Fade", "rarity": "knife", "price": 4500, "chance": 20},
+            {"name": "Sport Gloves | Pandora's Box", "rarity": "knife", "price": 7500, "chance": 10},
+        ],
+    },
+    {
+        "id": "knife_rush",
+        "name": "Ножевой вынос",
+        "tag": "all_in",
+        "price": 1500,
+        "items": [
+            {"name": "Karambit | Doppler", "rarity": "knife", "price": 3200, "chance": 40},
+            {"name": "M9 Bayonet | Lore", "rarity": "knife", "price": 4100, "chance": 30},
+            {"name": "Butterfly Knife | Fade", "rarity": "knife", "price": 4500, "chance": 20},
+            {"name": "Karambit | Gamma Doppler", "rarity": "knife", "price": 6200, "chance": 10},
         ],
     },
 ]
 
 UPGRADE_POOL = [
+    {"name": "P250 | Sand Dune", "rarity": "consumer", "price": 15},
     {"name": "AK-47 | Slate", "rarity": "restricted", "price": 140},
+    {"name": "Glock-18 | Vogue", "rarity": "classified", "price": 160},
+    {"name": "USP-S | Neo-Noir", "rarity": "classified", "price": 210},
     {"name": "MP9 | Starlight Protector", "rarity": "classified", "price": 220},
     {"name": "AWP | Atheris", "rarity": "classified", "price": 260},
+    {"name": "AK-47 | Redline", "rarity": "classified", "price": 340},
+    {"name": "AWP | Neo-Noir", "rarity": "classified", "price": 390},
     {"name": "M4A1-S | Printstream", "rarity": "covert", "price": 820},
     {"name": "AK-47 | Inheritance", "rarity": "covert", "price": 950},
     {"name": "AWP | Asiimov", "rarity": "covert", "price": 1150},
     {"name": "Karambit | Doppler", "rarity": "knife", "price": 3200},
+    {"name": "AK-47 | Wild Lotus", "rarity": "covert", "price": 3800},
+    {"name": "M9 Bayonet | Lore", "rarity": "knife", "price": 4100},
     {"name": "Butterfly Knife | Fade", "rarity": "knife", "price": 4500},
+    {"name": "AWP | Gungnir", "rarity": "covert", "price": 4600},
+    {"name": "Karambit | Gamma Doppler", "rarity": "knife", "price": 6200},
+    {"name": "Sport Gloves | Pandora's Box", "rarity": "knife", "price": 7500},
 ]
 
 
@@ -200,6 +310,7 @@ async def handle_state(request: web.Request) -> web.Response:
         "last_bonus": user["last_bonus"],
         "cases": get_enriched_cases(),
         "upgrade_pool": get_enriched_upgrade_pool(),
+        "modes": MODES_INFO,
     })
 
 
@@ -207,18 +318,27 @@ async def handle_open(request: web.Request) -> web.Response:
     data = await request.json()
     uid = str(data.get("uid", "guest"))
     case_id = data.get("case_id")
+    mode = str(data.get("mode") or "default").strip().lower()
+    is_sandbox = mode == "sandbox"
+
     user = get_user(uid)
     case = next((c for c in CASES if c["id"] == case_id), None)
     if not case:
         return web.json_response({"error": "Кейс не найден"}, status=400)
-    if user["balance"] < case["price"]:
+
+    price = 0.0 if is_sandbox else float(case["price"])
+    if not is_sandbox and user["balance"] < price:
         return web.json_response({"error": "Недостаточно средств"}, status=400)
 
-    user["balance"] = round(float(user["balance"]) - case["price"], 2)
+    if not is_sandbox:
+        user["balance"] = round(float(user["balance"]) - price, 2)
+
     won = pick_weighted(case["items"])
     drop = make_item_instance(won["name"], won["rarity"], won["price"])
-    user["inventory"].append(drop)
-    save_json_atomic(DB_FILE, DB)
+
+    if not is_sandbox:
+        user["inventory"].append(drop)
+        save_json_atomic(DB_FILE, DB)
 
     roulette = []
     for _ in range(30):
@@ -236,6 +356,7 @@ async def handle_open(request: web.Request) -> web.Response:
         "drop": drop,
         "roulette": roulette,
         "inventory": user["inventory"],
+        "sandbox": is_sandbox,
     })
 
 
@@ -400,16 +521,64 @@ router = Router()
 dp.include_router(router)
 
 
+START_TEXT = (
+    "🔫 <b>CASERR</b>\n\n"
+    "Крути кейсы и забирай редкий лут в мини-приложении.\n\n"
+    "💥 <b>Свежий дроп</b> — горячие кейсы с топовыми пушками\n"
+    "🏆 <b>Ежедневный квест</b> — зашёл, выполнил условие, забрал бонус\n"
+    "⏱ <b>Турбо-спин</b> — быстрые прокруты без лишних пауз\n"
+    "🎲 <b>Ва-банк</b> — крупная ставка на жирный редкий вынос\n"
+    "🧪 <b>Песочница</b> — покрутить и прицениться без лишнего риска\n\n"
+    "Качай баланс, копи редкости и держи серию побед. Погнали!"
+)
+
+
+def build_start_keyboard(selected_mode: str | None = None) -> InlineKeyboardMarkup:
+    base_url = get_public_url()
+    app_url = f"{base_url}?mode={selected_mode}" if selected_mode else base_url
+    return InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(text="🎰 Открыть CASERR", web_app=WebAppInfo(url=app_url))],
+        [
+            InlineKeyboardButton(text="💥 Свежий дроп", callback_data="mode:fresh"),
+            InlineKeyboardButton(text="🏆 Квест дня", callback_data="mode:quest"),
+        ],
+        [
+            InlineKeyboardButton(text="⏱ Турбо-спин", callback_data="mode:turbo"),
+            InlineKeyboardButton(text="🎲 Ва-банк", callback_data="mode:all_in"),
+        ],
+        [
+            InlineKeyboardButton(text="🧪 Песочница", callback_data="mode:sandbox"),
+        ],
+    ])
+
+
 @router.message(CommandStart())
 async def cmd_start(message: Message) -> None:
-    url = get_public_url()
-    kb = InlineKeyboardMarkup(inline_keyboard=[
-        [InlineKeyboardButton(text="Открыть кейсы", web_app=WebAppInfo(url=url))]
-    ])
     await message.answer(
-        "Привет! Запускай мини-приложение и крути кейсы:",
-        reply_markup=kb,
+        START_TEXT,
+        reply_markup=build_start_keyboard(),
+        parse_mode="HTML",
     )
+
+
+@router.callback_query(F.data.startswith("mode:"))
+async def on_mode_callback(callback: CallbackQuery) -> None:
+    mode_key = callback.data.split(":", 1)[1]
+    info = MODES_INFO.get(mode_key)
+    if not info:
+        await callback.answer("Неизвестный режим", show_alert=True)
+        return
+
+    text = (
+        f"{info['title']}\n\n"
+        f"{info['desc']}\n\n"
+        "Жми кнопку ниже, чтобы запустить режим:"
+    )
+    await callback.message.answer(
+        text,
+        reply_markup=build_start_keyboard(selected_mode=mode_key),
+    )
+    await callback.answer()
 
 
 async def main() -> None:
