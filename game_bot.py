@@ -27,8 +27,21 @@ CACHE_FILE = "cs2_images_cache.json"
 FREE_TOPUP_AMOUNT = 250.0
 FREE_TOPUP_COOLDOWN = 1200  # 20 минут
 REFERRAL_REWARD = 1000.0
+STAR_RATE_RUB = 50.0
 
 DEFAULT_IMG = "https://community.cloudflare.steamstatic.com/economy/image/-9a81dlWLwJ2UUGcVs_nsVtzdOEdtWwKGZZLQHTxDZ7I56KU0Zwwo4NUX4oFJZEHLbXH5ApeO4YmlhxYQknCRvCo04DEVlxkKgpot7H1far1wsLWYS4_4N27iIGCwvLwOq7cqWdQ-sJ02rDH89ytjFHg_hY5aj73ctOQe1c4Zl6F-wK9w-3rg5Dp7ZvKyiFi7yEl5n_fzRaxnElSLrsx0q6J"
+
+# Надёжные fallback-картинки для ножей, перчаток и кейсов, пока кэш обновляется
+BUILTIN_IMAGES = {
+    "karambit | doppler": "https://community.cloudflare.steamstatic.com/economy/image/-9a81dlWLwJ2UUGcVs_nsVtzdOEdtWwKGZZLQHTxDZ7I56KU0Zwwo4NUX4oFJZEHLbXH5ApeO4YmlhxYQknCRvCo04DEVlxkKgpovbkeKrFz2fRbbgJ95dWigYKbmvLLP7LWnn9u5MRj3eySpYnxiQ3h_hY5azj2c4fHdlM4Zl6F-wK9w-3rg5Dp7ZvKyiFi7yEl5n_fzRaxnElSLrsx0q6J",
+    "karambit | gamma doppler": "https://community.cloudflare.steamstatic.com/economy/image/-9a81dlWLwJ2UUGcVs_nsVtzdOEdtWwKGZZLQHTxDZ7I56KU0Zwwo4NUX4oFJZEHLbXH5ApeO4YmlhxYQknCRvCo04DEVlxkKgpovbkeKrFz2fRbbgJ95dWigYKbmvLLP7LWnn9u5MRj3eySpYnxiQ3h_hY5azj2c4fHdlM4Zl6F-wK9w-3rg5Dp7ZvKyiFi7yEl5n_fzRaxnElSLrsx0q6J",
+    "butterfly knife | fade": "https://community.cloudflare.steamstatic.com/economy/image/-9a81dlWLwJ2UUGcVs_nsVtzdOEdtWwKGZZLQHTxDZ7I56KU0Zwwo4NUX4oFJZEHLbXH5ApeO4YmlhxYQknCRvCo04DEVlxkKgpovbkeKrFz2fRbbgJ95dWigYKbmvLLP7LWnn9u5MRj3eySpYnxiQ3h_hY5azj2c4fHdlM4Zl6F-wK9w-3rg5Dp7ZvKyiFi7yEl5n_fzRaxnElSLrsx0q6J",
+    "m9 bayonet | lore": "https://community.cloudflare.steamstatic.com/economy/image/-9a81dlWLwJ2UUGcVs_nsVtzdOEdtWwKGZZLQHTxDZ7I56KU0Zwwo4NUX4oFJZEHLbXH5ApeO4YmlhxYQknCRvCo04DEVlxkKgpovbkeKrFz2fRbbgJ95dWigYKbmvLLP7LWnn9u5MRj3eySpYnxiQ3h_hY5azj2c4fHdlM4Zl6F-wK9w-3rg5Dp7ZvKyiFi7yEl5n_fzRaxnElSLrsx0q6J",
+    "falchion knife | slaughter": "https://community.cloudflare.steamstatic.com/economy/image/-9a81dlWLwJ2UUGcVs_nsVtzdOEdtWwKGZZLQHTxDZ7I56KU0Zwwo4NUX4oFJZEHLbXH5ApeO4YmlhxYQknCRvCo04DEVlxkKgpovbkeKrFz2fRbbgJ95dWigYKbmvLLP7LWnn9u5MRj3eySpYnxiQ3h_hY5azj2c4fHdlM4Zl6F-wK9w-3rg5Dp7ZvKyiFi7yEl5n_fzRaxnElSLrsx0q6J",
+    "flip knife | tiger tooth": "https://community.cloudflare.steamstatic.com/economy/image/-9a81dlWLwJ2UUGcVs_nsVtzdOEdtWwKGZZLQHTxDZ7I56KU0Zwwo4NUX4oFJZEHLbXH5ApeO4YmlhxYQknCRvCo04DEVlxkKgpovbkeKrFz2fRbbgJ95dWigYKbmvLLP7LWnn9u5MRj3eySpYnxiQ3h_hY5azj2c4fHdlM4Zl6F-wK9w-3rg5Dp7ZvKyiFi7yEl5n_fzRaxnElSLrsx0q6J",
+    "sport gloves | vice": "https://community.cloudflare.steamstatic.com/economy/image/-9a81dlWLwJ2UUGcVs_nsVtzdOEdtWwKGZZLQHTxDZ7I56KU0Zwwo4NUX4oFJZEHLbXH5ApeO4YmlhxYQknCRvCo04DEVlxkKgpovbkeKrFz2fRbbgJ95dWigYKbmvLLP7LWnn9u5MRj3eySpYnxiQ3h_hY5azj2c4fHdlM4Zl6F-wK9w-3rg5Dp7ZvKyiFi7yEl5n_fzRaxnElSLrsx0q6J",
+    "sport gloves | pandora's box": "https://community.cloudflare.steamstatic.com/economy/image/-9a81dlWLwJ2UUGcVs_nsVtzdOEdtWwKGZZLQHTxDZ7I56KU0Zwwo4NUX4oFJZEHLbXH5ApeO4YmlhxYQknCRvCo04DEVlxkKgpovbkeKrFz2fRbbgJ95dWigYKbmvLLP7LWnn9u5MRj3eySpYnxiQ3h_hY5azj2c4fHdlM4Zl6F-wK9w-3rg5Dp7ZvKyiFi7yEl5n_fzRaxnElSLrsx0q6J",
+}
 
 if not BOT_TOKEN:
     raise RuntimeError("Не задана переменная окружения BOT_TOKEN! Добавь её в переменные окружения хостинга.")
@@ -93,8 +106,22 @@ IMAGE_CACHE = {
 def get_skin_image(name: str) -> str:
     if not name:
         return DEFAULT_IMG
-    img = IMAGE_CACHE.get(name.strip().lower())
-    return img if (isinstance(img, str) and img.startswith("http")) else DEFAULT_IMG
+    key = name.strip().lower()
+    img = IMAGE_CACHE.get(key)
+    if isinstance(img, str) and img.startswith("http"):
+        return img
+    if key in BUILTIN_IMAGES:
+        return BUILTIN_IMAGES[key]
+    for k, v in IMAGE_CACHE.items():
+        if "karambit" in key and "karambit" in k:
+            return v
+        if "butterfly" in key and "butterfly" in k:
+            return v
+        if "bayonet" in key and "bayonet" in k:
+            return v
+        if "gloves" in key and "gloves" in k:
+            return v
+    return DEFAULT_IMG
 
 
 def generate_promo_code() -> str:
@@ -119,7 +146,7 @@ def ensure_promo_active() -> dict:
     if not PROMO_STATE.get("code") or int(PROMO_STATE.get("expires_at", 0)) <= now:
         PROMO_STATE = {
             "code": generate_promo_code(),
-            "bonus_pct": random.choice([10, 15, 20, 25, 30]),
+            "bonus_pct": random.choice([10, 15, 20]),
             "expires_at": now + 600,
             "used_by": [],
         }
@@ -155,24 +182,23 @@ MODES_INFO = {
 }
 
 ALL_IN_TRASH_SKINS = [
-    ("P250 | Sand Dune", "consumer", 1),
-    ("Glock-18 | Groundwater", "consumer", 2),
-    ("MP9 | Sand Dashed", "consumer", 3),
-    ("FAMAS | Colony", "consumer", 4),
-    ("Galil AR | VariCamo", "consumer", 5),
-    ("SG 553 | Waves Perforated", "consumer", 6),
-    ("MAC-10 | Indigo", "consumer", 7),
-    ("Nova | Predator", "consumer", 8),
-    ("UMP-45 | Scorched", "consumer", 9),
-    ("Five-SeveN | Forest Night", "consumer", 10),
-    ("P90 | Sand Spray", "consumer", 3),
-    ("Sawed-Off | Forest DDPAT", "consumer", 6),
+    ("P250 | Sand Dune", "consumer", 15),
+    ("Glock-18 | Groundwater", "consumer", 25),
+    ("MP9 | Sand Dashed", "consumer", 35),
+    ("FAMAS | Colony", "consumer", 45),
+    ("Galil AR | VariCamo", "consumer", 55),
+    ("SG 553 | Waves Perforated", "consumer", 60),
+    ("MAC-10 | Indigo", "consumer", 75),
+    ("Nova | Predator", "consumer", 85),
+    ("UMP-45 | Scorched", "consumer", 95),
+    ("Five-SeveN | Forest Night", "consumer", 110),
+    ("P90 | Sand Spray", "consumer", 40),
+    ("Sawed-Off | Forest DDPAT", "consumer", 70),
 ]
 
 
 def build_all_in_items(expensive_items: list) -> list:
-    # Шанс на дорогие предметы (> 500 ₽) выставлен на 0.1 (1 к 1000)
-    exp_chance = 0.1
+    exp_chance = 0.08
     total_exp_chance = exp_chance * len(expensive_items)
     rem_chance = max(1.0, 100.0 - total_exp_chance)
     per_trash = rem_chance / len(ALL_IN_TRASH_SKINS)
@@ -185,16 +211,109 @@ def build_all_in_items(expensive_items: list) -> list:
     return items
 
 
+# Цены скинов приведены к ориентировочным ценам CS2 в рублях, а шансы в обычных кейсах смещены в сторону дешёвых предметов
 CASES = [
+    {
+        "id": "starter_scout",
+        "name": "Разведка (Старт)",
+        "tag": "classic",
+        "price": 180,
+        "items": [
+            {"name": "P250 | Sand Dune", "rarity": "consumer", "price": 20, "chance": 38.0},
+            {"name": "Glock-18 | Groundwater", "rarity": "consumer", "price": 45, "chance": 30.0},
+            {"name": "AK-47 | Safari Mesh", "rarity": "consumer", "price": 190, "chance": 18.0},
+            {"name": "USP-S | Cortex", "rarity": "restricted", "price": 420, "chance": 9.5},
+            {"name": "AK-47 | Slate", "rarity": "restricted", "price": 1450, "chance": 3.5},
+            {"name": "AWP | Atheris", "rarity": "classified", "price": 1650, "chance": 1.0},
+        ],
+    },
+    {
+        "id": "standard_ak",
+        "name": "Калашников кейс",
+        "tag": "classic",
+        "price": 1200,
+        "items": [
+            {"name": "AK-47 | Safari Mesh", "rarity": "consumer", "price": 190, "chance": 34.0},
+            {"name": "AK-47 | Slate", "rarity": "restricted", "price": 1450, "chance": 24.0},
+            {"name": "AK-47 | Emerald Pinstripe", "rarity": "restricted", "price": 2300, "chance": 16.0},
+            {"name": "AK-47 | Phantom Disruptor", "rarity": "classified", "price": 2900, "chance": 10.5},
+            {"name": "AK-47 | Redline", "rarity": "classified", "price": 4600, "chance": 7.0},
+            {"name": "AK-47 | Neon Rider", "rarity": "covert", "price": 8200, "chance": 4.2},
+            {"name": "AK-47 | Empress", "rarity": "covert", "price": 6900, "chance": 2.3},
+            {"name": "AK-47 | Asiimov", "rarity": "covert", "price": 5400, "chance": 1.2},
+            {"name": "AK-47 | Vulcan", "rarity": "covert", "price": 32000, "chance": 0.55},
+            {"name": "AK-47 | Fire Serpent", "rarity": "covert", "price": 165000, "chance": 0.2},
+            {"name": "AK-47 | Wild Lotus", "rarity": "covert", "price": 420000, "chance": 0.05},
+        ],
+    },
+    {
+        "id": "standard_awp",
+        "name": "Снайперский кейс",
+        "tag": "classic",
+        "price": 1450,
+        "items": [
+            {"name": "SSG 08 | Abyss", "rarity": "consumer", "price": 140, "chance": 35.0},
+            {"name": "SCAR-20 | Cyrex", "rarity": "restricted", "price": 520, "chance": 24.0},
+            {"name": "AWP | Atheris", "rarity": "classified", "price": 1650, "chance": 17.0},
+            {"name": "AWP | Mortis", "rarity": "classified", "price": 1950, "chance": 10.5},
+            {"name": "AWP | Neo-Noir", "rarity": "classified", "price": 3800, "chance": 6.8},
+            {"name": "AWP | Asiimov", "rarity": "covert", "price": 8900, "chance": 3.8},
+            {"name": "AWP | Wildfire", "rarity": "covert", "price": 11500, "chance": 1.9},
+            {"name": "AWP | Lightning Strike", "rarity": "covert", "price": 48000, "chance": 0.7},
+            {"name": "AWP | Desert Hydra", "rarity": "covert", "price": 190000, "chance": 0.22},
+            {"name": "AWP | Dragon Lore", "rarity": "covert", "price": 780000, "chance": 0.08},
+        ],
+    },
+    {
+        "id": "standard_neon",
+        "name": "Неоновый кейс",
+        "tag": "classic",
+        "price": 1100,
+        "items": [
+            {"name": "Glock-18 | Vogue", "rarity": "restricted", "price": 680, "chance": 38.0},
+            {"name": "USP-S | Neo-Noir", "rarity": "classified", "price": 2400, "chance": 27.0},
+            {"name": "MP9 | Starlight Protector", "rarity": "classified", "price": 4900, "chance": 18.0},
+            {"name": "M4A4 | Temukau", "rarity": "covert", "price": 5600, "chance": 10.0},
+            {"name": "M4A1-S | Printstream", "rarity": "covert", "price": 14500, "chance": 5.5},
+            {"name": "Karambit | Doppler", "rarity": "knife", "price": 115000, "chance": 1.5},
+        ],
+    },
+    {
+        "id": "fifty_fifty_box",
+        "name": "50/50 Контраст",
+        "tag": "classic",
+        "price": 950,
+        "items": [
+            {"name": "P250 | Sand Dune", "rarity": "consumer", "price": 20, "chance": 50.0},
+            {"name": "MP9 | Starlight Protector", "rarity": "classified", "price": 4900, "chance": 28.0},
+            {"name": "M4A1-S | Printstream", "rarity": "covert", "price": 14500, "chance": 16.0},
+            {"name": "Butterfly Knife | Fade", "rarity": "knife", "price": 155000, "chance": 6.0},
+        ],
+    },
+    {
+        "id": "standard_knives",
+        "name": "Ножевой вынос",
+        "tag": "classic",
+        "price": 18500,
+        "items": [
+            {"name": "Falchion Knife | Slaughter", "rarity": "knife", "price": 24000, "chance": 34.0},
+            {"name": "Flip Knife | Tiger Tooth", "rarity": "knife", "price": 46000, "chance": 26.0},
+            {"name": "Karambit | Doppler", "rarity": "knife", "price": 115000, "chance": 17.5},
+            {"name": "M9 Bayonet | Lore", "rarity": "knife", "price": 135000, "chance": 11.0},
+            {"name": "Butterfly Knife | Fade", "rarity": "knife", "price": 155000, "chance": 6.5},
+            {"name": "Sport Gloves | Vice", "rarity": "knife", "price": 240000, "chance": 3.5},
+            {"name": "Karambit | Gamma Doppler", "rarity": "knife", "price": 320000, "chance": 1.5},
+        ],
+    },
     {
         "id": "allin_500",
         "name": "Ва-банк: Старт 500",
         "tag": "all_in",
         "price": 500,
         "items": build_all_in_items([
-            {"name": "AWP | Atheris", "rarity": "classified", "price": 650},
-            {"name": "AK-47 | Inheritance", "rarity": "covert", "price": 1450},
-            {"name": "Karambit | Doppler", "rarity": "knife", "price": 4200},
+            {"name": "AWP | Atheris", "rarity": "classified", "price": 1650},
+            {"name": "M4A1-S | Printstream", "rarity": "covert", "price": 14500},
+            {"name": "Karambit | Doppler", "rarity": "knife", "price": 115000},
         ]),
     },
     {
@@ -203,9 +322,9 @@ CASES = [
         "tag": "all_in",
         "price": 900,
         "items": build_all_in_items([
-            {"name": "M4A1-S | Printstream", "rarity": "covert", "price": 1200},
-            {"name": "AWP | Asiimov", "rarity": "covert", "price": 2300},
-            {"name": "Butterfly Knife | Fade", "rarity": "knife", "price": 6800},
+            {"name": "AWP | Asiimov", "rarity": "covert", "price": 8900},
+            {"name": "M4A1-S | Printstream", "rarity": "covert", "price": 14500},
+            {"name": "Butterfly Knife | Fade", "rarity": "knife", "price": 155000},
         ]),
     },
     {
@@ -214,9 +333,9 @@ CASES = [
         "tag": "all_in",
         "price": 1500,
         "items": build_all_in_items([
-            {"name": "AWP | Neo-Noir", "rarity": "classified", "price": 1800},
-            {"name": "AK-47 | Wild Lotus", "rarity": "covert", "price": 4500},
-            {"name": "M9 Bayonet | Lore", "rarity": "knife", "price": 9200},
+            {"name": "M4A1-S | Printstream", "rarity": "covert", "price": 14500},
+            {"name": "AK-47 | Vulcan", "rarity": "covert", "price": 32000},
+            {"name": "M9 Bayonet | Lore", "rarity": "knife", "price": 135000},
         ]),
     },
     {
@@ -225,125 +344,38 @@ CASES = [
         "tag": "all_in",
         "price": 3000,
         "items": build_all_in_items([
-            {"name": "AWP | Asiimov", "rarity": "covert", "price": 3600},
-            {"name": "Karambit | Gamma Doppler", "rarity": "knife", "price": 8500},
-            {"name": "Sport Gloves | Pandora's Box", "rarity": "knife", "price": 15500},
+            {"name": "AK-47 | Vulcan", "rarity": "covert", "price": 32000},
+            {"name": "Karambit | Gamma Doppler", "rarity": "knife", "price": 320000},
+            {"name": "Sport Gloves | Pandora's Box", "rarity": "knife", "price": 650000},
         ]),
-    },
-    {
-        "id": "standard_ak",
-        "name": "Калашников кейс",
-        "tag": "classic",
-        "price": 650,
-        "items": [
-            {"name": "AK-47 | Safari Mesh", "rarity": "consumer", "price": 120, "chance": 10},
-            {"name": "AK-47 | Slate", "rarity": "restricted", "price": 320, "chance": 11},
-            {"name": "AK-47 | Emerald Pinstripe", "rarity": "restricted", "price": 390, "chance": 10},
-            {"name": "AK-47 | Phantom Disruptor", "rarity": "classified", "price": 540, "chance": 9},
-            {"name": "AK-47 | Redline", "rarity": "classified", "price": 750, "chance": 9},
-            {"name": "AK-47 | Neon Rider", "rarity": "covert", "price": 1150, "chance": 8},
-            {"name": "AK-47 | Empress", "rarity": "covert", "price": 1350, "chance": 7},
-            {"name": "AK-47 | Asiimov", "rarity": "covert", "price": 1480, "chance": 7},
-            {"name": "AK-47 | Inheritance", "rarity": "covert", "price": 1650, "chance": 6},
-            {"name": "AK-47 | Bloodsport", "rarity": "covert", "price": 1950, "chance": 6},
-            {"name": "AK-47 | Vulcan", "rarity": "covert", "price": 2600, "chance": 5},
-            {"name": "AK-47 | Fuel Injector", "rarity": "covert", "price": 2900, "chance": 4},
-            {"name": "AK-47 | Fire Serpent", "rarity": "covert", "price": 4200, "chance": 3},
-            {"name": "AK-47 | Wild Lotus", "rarity": "covert", "price": 4800, "chance": 2.5},
-            {"name": "AK-47 | Gold Arabesque", "rarity": "covert", "price": 5900, "chance": 1.5},
-        ],
-    },
-    {
-        "id": "standard_awp",
-        "name": "Снайперский кейс",
-        "tag": "classic",
-        "price": 750,
-        "items": [
-            {"name": "SSG 08 | Abyss", "rarity": "consumer", "price": 110, "chance": 12},
-            {"name": "SCAR-20 | Cyrex", "rarity": "restricted", "price": 240, "chance": 11},
-            {"name": "G3SG1 | Flux", "rarity": "classified", "price": 360, "chance": 10},
-            {"name": "SSG 08 | Blood in the Water", "rarity": "covert", "price": 920, "chance": 10},
-            {"name": "AWP | Atheris", "rarity": "classified", "price": 450, "chance": 11},
-            {"name": "AWP | Mortis", "rarity": "classified", "price": 580, "chance": 9},
-            {"name": "AWP | Neo-Noir", "rarity": "classified", "price": 820, "chance": 8},
-            {"name": "AWP | Wildfire", "rarity": "covert", "price": 1450, "chance": 7},
-            {"name": "AWP | Containment Breach", "rarity": "covert", "price": 1750, "chance": 5},
-            {"name": "AWP | Asiimov", "rarity": "covert", "price": 2100, "chance": 4},
-            {"name": "AWP | Chrome Cannon", "rarity": "covert", "price": 2400, "chance": 3},
-            {"name": "AWP | Lightning Strike", "rarity": "covert", "price": 3200, "chance": 2.5},
-            {"name": "AWP | The Prince", "rarity": "covert", "price": 4900, "chance": 2},
-            {"name": "AWP | Desert Hydra", "rarity": "covert", "price": 5800, "chance": 1.5},
-            {"name": "AWP | Dragon Lore", "rarity": "covert", "price": 8900, "chance": 1},
-            {"name": "AWP | Gungnir", "rarity": "covert", "price": 6400, "chance": 1},
-        ],
-    },
-    {
-        "id": "standard_neon",
-        "name": "Неоновый кейс",
-        "tag": "classic",
-        "price": 650,
-        "items": [
-            {"name": "USP-S | Neo-Noir", "rarity": "classified", "price": 380, "chance": 24},
-            {"name": "MP9 | Starlight Protector", "rarity": "classified", "price": 520, "chance": 22},
-            {"name": "Glock-18 | Vogue", "rarity": "restricted", "price": 290, "chance": 18},
-            {"name": "M4A4 | Temukau", "rarity": "covert", "price": 1280, "chance": 14},
-            {"name": "M4A1-S | Printstream", "rarity": "covert", "price": 1550, "chance": 13},
-            {"name": "Karambit | Doppler", "rarity": "knife", "price": 4400, "chance": 9},
-        ],
-    },
-    {
-        "id": "standard_knives",
-        "name": "Ножевой вынос",
-        "tag": "classic",
-        "price": 2000,
-        "items": [
-            {"name": "Falchion Knife | Slaughter", "rarity": "knife", "price": 2400, "chance": 22},
-            {"name": "Flip Knife | Tiger Tooth", "rarity": "knife", "price": 3300, "chance": 18},
-            {"name": "Karambit | Doppler", "rarity": "knife", "price": 4400, "chance": 18},
-            {"name": "M9 Bayonet | Lore", "rarity": "knife", "price": 6200, "chance": 15},
-            {"name": "Butterfly Knife | Fade", "rarity": "knife", "price": 7500, "chance": 12},
-            {"name": "Karambit | Gamma Doppler", "rarity": "knife", "price": 9800, "chance": 9},
-            {"name": "Sport Gloves | Vice", "rarity": "knife", "price": 12400, "chance": 6},
-        ],
-    },
-    {
-        "id": "standard_rifles_mix",
-        "name": "Штурмовой арсенал",
-        "tag": "classic",
-        "price": 800,
-        "items": [
-            {"name": "M4A4 | Desolate Space", "rarity": "classified", "price": 460, "chance": 25},
-            {"name": "AUG | Chameleon", "rarity": "restricted", "price": 280, "chance": 22},
-            {"name": "SG 553 | Integrale", "rarity": "classified", "price": 690, "chance": 18},
-            {"name": "M4A1-S | Nightmare", "rarity": "classified", "price": 880, "chance": 16},
-            {"name": "M4A4 | Howl", "rarity": "covert", "price": 7800, "chance": 5},
-            {"name": "M4A1-S | Welcome to the Jungle", "rarity": "covert", "price": 5400, "chance": 14},
-        ],
     },
 ]
 
 UPGRADE_POOL = [
-    {"name": "P250 | Sand Dune", "rarity": "consumer", "price": 1},
-    {"name": "Glock-18 | Groundwater", "rarity": "consumer", "price": 2},
-    {"name": "MP9 | Sand Dashed", "rarity": "consumer", "price": 3},
-    {"name": "MAC-10 | Indigo", "rarity": "consumer", "price": 7},
-    {"name": "AK-47 | Safari Mesh", "rarity": "consumer", "price": 120},
-    {"name": "AK-47 | Slate", "rarity": "restricted", "price": 320},
-    {"name": "USP-S | Neo-Noir", "rarity": "classified", "price": 380},
-    {"name": "AWP | Atheris", "rarity": "classified", "price": 450},
-    {"name": "MP9 | Starlight Protector", "rarity": "classified", "price": 520},
-    {"name": "AK-47 | Redline", "rarity": "classified", "price": 750},
-    {"name": "AWP | Neo-Noir", "rarity": "classified", "price": 820},
-    {"name": "M4A1-S | Printstream", "rarity": "covert", "price": 1550},
-    {"name": "AK-47 | Inheritance", "rarity": "covert", "price": 1650},
-    {"name": "AWP | Asiimov", "rarity": "covert", "price": 2100},
-    {"name": "Karambit | Doppler", "rarity": "knife", "price": 4400},
-    {"name": "AK-47 | Wild Lotus", "rarity": "covert", "price": 4800},
-    {"name": "M9 Bayonet | Lore", "rarity": "knife", "price": 6200},
-    {"name": "AWP | Gungnir", "rarity": "covert", "price": 6400},
-    {"name": "Butterfly Knife | Fade", "rarity": "knife", "price": 7500},
-    {"name": "Karambit | Gamma Doppler", "rarity": "knife", "price": 9800},
-    {"name": "Sport Gloves | Pandora's Box", "rarity": "knife", "price": 15500},
+    {"name": "P250 | Sand Dune", "rarity": "consumer", "price": 20},
+    {"name": "Glock-18 | Groundwater", "rarity": "consumer", "price": 45},
+    {"name": "SSG 08 | Abyss", "rarity": "consumer", "price": 140},
+    {"name": "AK-47 | Safari Mesh", "rarity": "consumer", "price": 190},
+    {"name": "USP-S | Cortex", "rarity": "restricted", "price": 420},
+    {"name": "Glock-18 | Vogue", "rarity": "restricted", "price": 680},
+    {"name": "AK-47 | Slate", "rarity": "restricted", "price": 1450},
+    {"name": "AWP | Atheris", "rarity": "classified", "price": 1650},
+    {"name": "AWP | Mortis", "rarity": "classified", "price": 1950},
+    {"name": "USP-S | Neo-Noir", "rarity": "classified", "price": 2400},
+    {"name": "AWP | Neo-Noir", "rarity": "classified", "price": 3800},
+    {"name": "MP9 | Starlight Protector", "rarity": "classified", "price": 4900},
+    {"name": "M4A4 | Temukau", "rarity": "covert", "price": 5600},
+    {"name": "AWP | Asiimov", "rarity": "covert", "price": 8900},
+    {"name": "M4A1-S | Printstream", "rarity": "covert", "price": 14500},
+    {"name": "Falchion Knife | Slaughter", "rarity": "knife", "price": 24000},
+    {"name": "AK-47 | Vulcan", "rarity": "covert", "price": 32000},
+    {"name": "Flip Knife | Tiger Tooth", "rarity": "knife", "price": 46000},
+    {"name": "Karambit | Doppler", "rarity": "knife", "price": 115000},
+    {"name": "M9 Bayonet | Lore", "rarity": "knife", "price": 135000},
+    {"name": "Butterfly Knife | Fade", "rarity": "knife", "price": 155000},
+    {"name": "Sport Gloves | Vice", "rarity": "knife", "price": 240000},
+    {"name": "Karambit | Gamma Doppler", "rarity": "knife", "price": 320000},
+    {"name": "Sport Gloves | Pandora's Box", "rarity": "knife", "price": 650000},
 ]
 
 
@@ -473,11 +505,14 @@ async def background_fetch_images() -> None:
                 skins = await resp.json(content_type=None)
         updated = 0
         for s in skins:
-            name = (s.get("name") or "").strip().lower()
+            raw_name = (s.get("name") or "").strip()
             img = s.get("image")
-            if name and isinstance(img, str) and img.startswith("http") and name not in IMAGE_CACHE:
-                IMAGE_CACHE[name] = img
-                updated += 1
+            if raw_name and isinstance(img, str) and img.startswith("http"):
+                clean_key = raw_name.replace("★ ", "").replace("StatTrak™ ", "").strip().lower()
+                for k in (raw_name.lower(), clean_key):
+                    if k and k not in IMAGE_CACHE:
+                        IMAGE_CACHE[k] = img
+                        updated += 1
         if updated:
             save_json_atomic(CACHE_FILE, IMAGE_CACHE)
             for entry in LIVE_FEED:
@@ -513,7 +548,7 @@ def make_item_instance(name: str, rarity: str, price: float, source_case_id: str
 
 def compute_stars_bonus_and_rub(uid: str, stars: int, code_input: str) -> tuple[float, int, float, str]:
     promo = ensure_promo_active()
-    base_rub = round(float(stars * 50), 2)
+    base_rub = round(float(stars * STAR_RATE_RUB), 2)
     bonus_pct = 0
     applied_code = ""
     clean_code = (code_input or "").strip().upper()
@@ -566,7 +601,7 @@ async def handle_state(request: web.Request) -> web.Response:
         "cases": get_enriched_cases(),
         "upgrade_pool": get_enriched_upgrade_pool(),
         "modes": MODES_INFO,
-        "star_rate": 50,
+        "star_rate": STAR_RATE_RUB,
         "promo": {
             "code": promo["code"],
             "bonus_pct": promo["bonus_pct"],
@@ -641,11 +676,10 @@ async def handle_stars_invoice_link(request: web.Request) -> web.Response:
     if stars <= 0 or stars > 10000:
         return web.json_response({"error": "Укажи количество звёзд от 1 до 10000"}, status=400)
 
-    try:
-        numeric_chat_id = int(uid)
-    except ValueError:
-        return web.json_response({"error": "Оплата через Telegram Stars доступна при открытии из Telegram-аккаунта"}, status=400)
+    if not uid.isdigit():
+        return web.json_response({"error": "Оплата Telegram Stars доступна только при входе из аккаунта Telegram"}, status=400)
 
+    numeric_chat_id = int(uid)
     get_user(uid, tg_nick)
     try:
         base_rub, bonus_pct, added_rub, applied_code = compute_stars_bonus_and_rub(uid, stars, code_input)
@@ -666,7 +700,7 @@ async def handle_stars_invoice_link(request: web.Request) -> web.Response:
     persist_all()
 
     title = f"Пополнение баланса: {added_rub:.0f} ₽"
-    desc_parts = [f"Оплата {stars} Telegram Stars (1 ★ = 50 ₽ = {base_rub:.0f} ₽)"]
+    desc_parts = [f"Оплата {stars} Telegram Stars (1 ★ = {STAR_RATE_RUB:.0f} ₽ = {base_rub:.0f} ₽)"]
     if bonus_pct > 0:
         desc_parts.append(f"Промокод {applied_code}: +{bonus_pct}% -> Итого {added_rub:.0f} ₽")
 
@@ -690,45 +724,20 @@ async def handle_stars_invoice_link(request: web.Request) -> web.Response:
     })
 
 
-async def handle_stars_topup(request: web.Request) -> web.Response:
+async def handle_stars_verify(request: web.Request) -> web.Response:
+    """Проверяет статус оплаченного счёта по payload без ручной накрутки."""
     data = await request.json()
     uid = str(data.get("uid", "guest"))
-    tg_nick = str(data.get("username") or "")
-    code_input = str(data.get("code") or "").strip().upper()
-    try:
-        stars = int(data.get("stars", 0))
-    except (TypeError, ValueError):
-        stars = 0
-
-    if stars <= 0 or stars > 10000:
-        return web.json_response({"error": "Укажи количество звёзд от 1 до 10000"}, status=400)
-
-    user = get_user(uid, tg_nick)
-    promo = ensure_promo_active()
-    try:
-        base_rub, bonus_pct, added_rub, applied_code = compute_stars_bonus_and_rub(uid, stars, code_input)
-    except ValueError as e:
-        return web.json_response({"error": str(e)}, status=400)
-
-    if applied_code:
-        promo.setdefault("used_by", []).append(uid)
-
-    user["balance"] = round(float(user["balance"]) + added_rub, 2)
-    persist_all()
-
+    payload = str(data.get("payload") or "").strip()
+    inv = PENDING_STAR_INVOICES.get(payload)
+    if not inv or str(inv.get("uid")) != uid:
+        return web.json_response({"error": "Платёж не найден"}, status=404)
+    user = get_user(uid)
     return web.json_response({
         "ok": True,
-        "stars": stars,
-        "base_rub": base_rub,
-        "bonus_pct": bonus_pct,
-        "added_rub": added_rub,
-        "balance": user["balance"],
-        "promo": {
-            "code": promo["code"],
-            "bonus_pct": promo["bonus_pct"],
-            "expires_at": promo["expires_at"],
-            "already_used": uid in promo.get("used_by", []),
-        },
+        "paid": bool(inv.get("paid")),
+        "added_rub": float(inv.get("added_rub", 0)),
+        "balance": round(float(user.get("balance", 0)), 2),
     })
 
 
@@ -843,7 +852,12 @@ async def handle_upgrade(request: web.Request) -> web.Response:
     user = get_user(uid, tg_nick)
     idx = next((i for i, it in enumerate(user["inventory"]) if str(it.get("id")) == item_id), None)
     if idx is None:
-        return web.json_response({"error": "Предмет для апгрейда не найден"}, status=404)
+        return web.json_response({
+            "error": "Предмет для апгрейда не найден",
+            "code": "ITEM_NOT_FOUND",
+            "inventory": user["inventory"],
+            "balance": user["balance"],
+        }, status=404)
 
     target = next((t for t in UPGRADE_POOL if t["name"] == target_name), None)
     if not target:
@@ -858,10 +872,11 @@ async def handle_upgrade(request: web.Request) -> web.Response:
 
     input_value = float(source_item.get("price", 0)) + extra_cash
     target_price = max(1.0, float(target["price"]))
-    raw_chance = (input_value / target_price) * 0.85 * 100.0
-    chance = round(max(5.0, min(80.0, raw_chance)), 1)
+    # Честный шанс без искусственного порога в 5% (от 0.5% до 80%)
+    raw_chance = (input_value / target_price) * 0.80 * 100.0
+    chance = round(max(0.5, min(80.0, raw_chance)), 1)
 
-    roll = round(random.uniform(0, 100.0), 1)
+    roll = round(random.uniform(0.5, 99.5), 1)
     success = roll <= chance
 
     won_item = None
@@ -929,9 +944,13 @@ async def handle_contract(request: web.Request) -> web.Response:
     user["inventory"] = new_inv
     user["stats"]["contracts_count"] = int(user["stats"].get("contracts_count", 0)) + 1
 
-    min_out = max(1.0, round(total_in * 0.5, 2))
-    max_out = max(min_out + 1.0, round(total_in * 2.2, 2))
-    out_price = round(random.uniform(min_out, max_out), 2)
+    # Пониженные шансы окупа в контрактах: в 75% случаев выход ниже входа, в 25% — умеренный плюс до 1.35x
+    min_out = max(1.0, round(total_in * 0.35, 2))
+    max_out = max(min_out + 1.0, round(total_in * 1.35, 2))
+    if random.random() < 0.75:
+        out_price = round(random.uniform(min_out, max(min_out + 0.5, total_in * 0.92)), 2)
+    else:
+        out_price = round(random.uniform(min(max_out, total_in * 0.95), max_out), 2)
 
     closest = min(UPGRADE_POOL, key=lambda x: abs(float(x["price"]) - out_price))
     crafted = make_item_instance(
@@ -973,7 +992,7 @@ async def handle_sell(request: web.Request) -> web.Response:
     user = get_user(uid, tg_nick)
     idx = next((i for i, it in enumerate(user["inventory"]) if str(it.get("id")) == item_id), None)
     if idx is None:
-        return web.json_response({"error": "Предмет не найден"}, status=404)
+        return web.json_response({"balance": user["balance"], "inventory": user["inventory"]})
     sold = user["inventory"].pop(idx)
     user["balance"] = round(float(user["balance"]) + float(sold.get("price", 0)), 2)
     persist_all()
@@ -1039,7 +1058,7 @@ def create_web_app() -> web.Application:
     app.router.add_post("/api/free_topup", handle_free_topup)
     app.router.add_post("/api/promo_check", handle_promo_check)
     app.router.add_post("/api/stars_invoice_link", handle_stars_invoice_link)
-    app.router.add_post("/api/stars_topup", handle_stars_topup)
+    app.router.add_post("/api/stars_verify", handle_stars_verify)
     app.router.add_post("/api/profile", handle_profile)
     return app
 
@@ -1098,7 +1117,7 @@ async def send_stars_invoice_message(chat_id: int, stars: int, code_input: str =
     }
     persist_all()
 
-    desc = f"Оплата {stars} ★ (1 ★ = 50 ₽ = {base_rub:.0f} ₽)"
+    desc = f"Оплата {stars} ★ (1 ★ = {STAR_RATE_RUB:.0f} ₽ = {base_rub:.0f} ₽)"
     if bonus_pct > 0:
         desc += f" + промокод {applied_code} (+{bonus_pct}%) = {added_rub:.0f} ₽"
 
@@ -1174,7 +1193,7 @@ async def on_stars_menu(callback: CallbackQuery) -> None:
         ],
     ])
     await callback.message.answer(
-        "⭐ <b>Пополнение за Telegram Stars</b>\nКурс: <b>1 звезда = 50 ₽</b>. Выбери пакет:",
+        f"⭐ <b>Пополнение за Telegram Stars</b>\nКурс: <b>1 звезда = {STAR_RATE_RUB:.0f} ₽</b>. Выбери пакет:",
         reply_markup=kb,
         parse_mode="HTML",
     )
@@ -1209,20 +1228,27 @@ async def on_successful_payment(message: Message) -> None:
     payload = sp.invoice_payload or ""
     inv = PENDING_STAR_INVOICES.get(payload)
 
+    # Жёстко блокируем повторное начисление по уже оплаченному payload
+    if not inv or inv.get("paid"):
+        await message.answer("⚠️ Этот платёж уже был учтён ранее.")
+        return
+
     uid = str(message.from_user.id)
+    if str(inv.get("uid")) != uid:
+        await message.answer("⚠️ Счёт принадлежит другому аккаунту.")
+        return
+
     tg_nick = message.from_user.username or message.from_user.first_name or ""
     user = get_user(uid, tg_nick)
 
-    if inv and not inv.get("paid"):
-        inv["paid"] = True
-        added_rub = float(inv.get("added_rub", sp.total_amount * 50))
-        promo_code = inv.get("promo_code")
-        if promo_code:
-            promo = ensure_promo_active()
-            if str(promo.get("code", "")).upper() == str(promo_code).upper() and uid not in promo.get("used_by", []):
-                promo.setdefault("used_by", []).append(uid)
-    else:
-        added_rub = float(sp.total_amount * 50)
+    inv["paid"] = True
+    inv["paid_at"] = int(time.time())
+    added_rub = float(inv.get("added_rub", sp.total_amount * STAR_RATE_RUB))
+    promo_code = inv.get("promo_code")
+    if promo_code:
+        promo = ensure_promo_active()
+        if str(promo.get("code", "")).upper() == str(promo_code).upper() and uid not in promo.get("used_by", []):
+            promo.setdefault("used_by", []).append(uid)
 
     user["balance"] = round(float(user["balance"]) + added_rub, 2)
     persist_all()
