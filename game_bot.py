@@ -4,6 +4,7 @@ import logging
 import os
 import random
 import time
+from datetime import datetime, timezone
 import aiohttp
 from aiohttp import web
 from aiogram import Bot, Dispatcher, Router, F
@@ -16,22 +17,32 @@ from aiogram.types import (
     LabeledPrice,
     PreCheckoutQuery,
 )
-from aiogram.filters import CommandStart, CommandObject
+from aiogram.filters import CommandStart, Command, CommandObject
 
 logging.basicConfig(level=logging.INFO)
 
 BOT_TOKEN = os.getenv("BOT_TOKEN", "").strip()
+ADMIN_CHAT_ID = os.getenv("ADMIN_CHAT_ID", "").strip()
 PORT = int(os.getenv("PORT", "8080"))
-DB_FILE = "game_db.json"
-CACHE_FILE = "cs2_images_cache.json"
+
+# Хранилище: если смонтирован /data (persistent disk), пишем туда, иначе в ./data
+DEFAULT_DATA_DIR = "/data" if os.path.isdir("/data") else os.path.join(os.getcwd(), "data")
+DATA_DIR = os.getenv("DATA_DIR", DEFAULT_DATA_DIR).strip() or DEFAULT_DATA_DIR
+os.makedirs(DATA_DIR, exist_ok=True)
+
+DB_FILE = os.path.join(DATA_DIR, "game_db.json")
+CACHE_FILE = os.path.join(DATA_DIR, "cs2_images_cache.json")
+ACTIVITY_LOG_FILE = os.path.join(DATA_DIR, "activity_log.jsonl")
+
 FREE_TOPUP_AMOUNT = 250.0
 FREE_TOPUP_COOLDOWN = 1200  # 20 минут
 REFERRAL_REWARD = 1000.0
 STAR_RATE_RUB = 50.0
+ADMIN_REPORT_INTERVAL = 20 * 3600  # каждые 20 часов
+PROMO_TTL_SECONDS = 300  # 5 минут
 
 DEFAULT_IMG = "https://community.cloudflare.steamstatic.com/economy/image/-9a81dlWLwJ2UUGcVs_nsVtzdOEdtWwKGZZLQHTxDZ7I56KU0Zwwo4NUX4oFJZEHLbXH5ApeO4YmlhxYQknCRvCo04DEVlxkKgpot7H1far1wsLWYS4_4N27iIGCwvLwOq7cqWdQ-sJ02rDH89ytjFHg_hY5aj73ctOQe1c4Zl6F-wK9w-3rg5Dp7ZvKyiFi7yEl5n_fzRaxnElSLrsx0q6J"
 
-# Надёжные fallback-картинки для ножей, перчаток и кейсов, пока кэш обновляется
 BUILTIN_IMAGES = {
     "karambit | doppler": "https://community.cloudflare.steamstatic.com/economy/image/-9a81dlWLwJ2UUGcVs_nsVtzdOEdtWwKGZZLQHTxDZ7I56KU0Zwwo4NUX4oFJZEHLbXH5ApeO4YmlhxYQknCRvCo04DEVlxkKgpovbkeKrFz2fRbbgJ95dWigYKbmvLLP7LWnn9u5MRj3eySpYnxiQ3h_hY5azj2c4fHdlM4Zl6F-wK9w-3rg5Dp7ZvKyiFi7yEl5n_fzRaxnElSLrsx0q6J",
     "karambit | gamma doppler": "https://community.cloudflare.steamstatic.com/economy/image/-9a81dlWLwJ2UUGcVs_nsVtzdOEdtWwKGZZLQHTxDZ7I56KU0Zwwo4NUX4oFJZEHLbXH5ApeO4YmlhxYQknCRvCo04DEVlxkKgpovbkeKrFz2fRbbgJ95dWigYKbmvLLP7LWnn9u5MRj3eySpYnxiQ3h_hY5azj2c4fHdlM4Zl6F-wK9w-3rg5Dp7ZvKyiFi7yEl5n_fzRaxnElSLrsx0q6J",
@@ -47,6 +58,10 @@ if not BOT_TOKEN:
     raise RuntimeError("Не задана переменная окружения BOT_TOKEN! Добавь её в переменные окружения хостинга.")
 
 BOT_USERNAME: str = ""
+
+
+def today_key() -> str:
+    return datetime.now(timezone.utc).strftime("%Y-%m-%d")
 
 
 def get_public_url() -> str:
@@ -82,6 +97,42 @@ def save_json_atomic(path: str, data: dict) -> None:
     os.replace(tmp_path, path)
 
 
+def append_activity_log(uid: str, nickname: str, action: str, details: str) -> None:
+    entry = {
+        "ts": int(time.time()),
+        "uid": str(uid),
+        "nickname": nickname,
+        "action": action,
+        "details": details,
+    }
+    try:
+        with open(ACTIVITY_LOG_FILE, "a", encoding="utf-8") as f:
+            f.write(json.dumps(entry, ensure_ascii=False) + "\n")
+    except Exception as e:
+        logging.warning("Ошибка записи activity_log: %s", e)
+
+
+def read_recent_activity(since_ts: int) -> list[dict]:
+    if not os.path.exists(ACTIVITY_LOG_FILE):
+        return []
+    rows = []
+    try:
+        with open(ACTIVITY_LOG_FILE, "r", encoding="utf-8") as f:
+            for line in f:
+                line = line.strip()
+                if not line:
+                    continue
+                try:
+                    obj = json.loads(line)
+                    if int(obj.get("ts", 0)) >= since_ts:
+                        rows.append(obj)
+                except Exception:
+                    continue
+    except Exception as e:
+        logging.warning("Ошибка чтения activity_log: %s", e)
+    return rows
+
+
 def normalize_db(raw: dict) -> dict:
     users = {}
     if isinstance(raw.get("users"), dict):
@@ -89,7 +140,7 @@ def normalize_db(raw: dict) -> dict:
             if isinstance(v, dict):
                 users[str(k)] = v
     for k, v in raw.items():
-        if k not in ("users", "_promo", "_live_feed", "_star_invoices") and isinstance(v, dict):
+        if k not in ("users", "_promo", "_live_feed", "_star_invoices", "_battles", "_meta") and isinstance(v, dict):
             users[str(k)] = v
     return users
 
@@ -134,8 +185,8 @@ PROMO_STATE = RAW_DB.get("_promo") if isinstance(RAW_DB.get("_promo"), dict) els
 if not PROMO_STATE.get("code") or int(PROMO_STATE.get("expires_at", 0)) <= int(time.time()):
     PROMO_STATE = {
         "code": generate_promo_code(),
-        "bonus_pct": 15,
-        "expires_at": int(time.time()) + 600,
+        "bonus_pct": random.randint(5, 25),
+        "expires_at": int(time.time()) + PROMO_TTL_SECONDS,
         "used_by": [],
     }
 
@@ -146,8 +197,8 @@ def ensure_promo_active() -> dict:
     if not PROMO_STATE.get("code") or int(PROMO_STATE.get("expires_at", 0)) <= now:
         PROMO_STATE = {
             "code": generate_promo_code(),
-            "bonus_pct": random.choice([10, 15, 20]),
-            "expires_at": now + 600,
+            "bonus_pct": random.randint(5, 25),
+            "expires_at": now + PROMO_TTL_SECONDS,
             "used_by": [],
         }
         persist_all()
@@ -156,6 +207,9 @@ def ensure_promo_active() -> dict:
 
 LIVE_FEED = RAW_DB.get("_live_feed") if isinstance(RAW_DB.get("_live_feed"), list) else []
 PENDING_STAR_INVOICES = RAW_DB.get("_star_invoices") if isinstance(RAW_DB.get("_star_invoices"), dict) else {}
+BATTLES: list[dict] = RAW_DB.get("_battles") if isinstance(RAW_DB.get("_battles"), list) else []
+META_STATE: dict = RAW_DB.get("_meta") if isinstance(RAW_DB.get("_meta"), dict) else {}
+META_STATE.setdefault("last_admin_report_ts", int(time.time()))
 
 
 def persist_all() -> None:
@@ -163,6 +217,8 @@ def persist_all() -> None:
     payload["_promo"] = PROMO_STATE
     payload["_live_feed"] = LIVE_FEED[:40]
     payload["_star_invoices"] = PENDING_STAR_INVOICES
+    payload["_battles"] = BATTLES[:30]
+    payload["_meta"] = META_STATE
     save_json_atomic(DB_FILE, payload)
 
 
@@ -171,123 +227,173 @@ MODES_INFO = {
         "title": "🏆 Ежедневный квест",
         "desc": "Открой 3 кейса сегодня и забери дополнительную награду.",
     },
-    "all_in": {
-        "title": "🎲 Ва-банк",
-        "desc": "Попытай удачу! Может именно ты окажешься самым везучим и выбьешь дорогой дроп",
-    },
-    "sandbox": {
-        "title": "🧪 Песочница",
-        "desc": "Тест механик без списания баланса и без добавления в инвентарь.",
+    "high_risk": {
+        "title": "⚡ Высокий риск",
+        "desc": "Кейсы с экстремальным разбросом: дешёвый вход и шанс на топовый дроп.",
     },
 }
 
-ALL_IN_TRASH_SKINS = [
-    ("P250 | Sand Dune", "consumer", 15),
-    ("Glock-18 | Groundwater", "consumer", 25),
-    ("MP9 | Sand Dashed", "consumer", 35),
-    ("FAMAS | Colony", "consumer", 45),
-    ("Galil AR | VariCamo", "consumer", 55),
-    ("SG 553 | Waves Perforated", "consumer", 60),
-    ("MAC-10 | Indigo", "consumer", 75),
-    ("Nova | Predator", "consumer", 85),
-    ("UMP-45 | Scorched", "consumer", 95),
-    ("Five-SeveN | Forest Night", "consumer", 110),
-    ("P90 | Sand Spray", "consumer", 40),
-    ("Sawed-Off | Forest DDPAT", "consumer", 70),
+HIGH_RISK_TRASH_SKINS = [
+    ("P250 | Sand Dune", "consumer", 20),
+    ("Glock-18 | Groundwater", "consumer", 45),
+    ("MP9 | Sand Dashed", "consumer", 60),
+    ("FAMAS | Colony", "consumer", 75),
+    ("Galil AR | VariCamo", "consumer", 90),
+    ("SG 553 | Waves Perforated", "consumer", 110),
+    ("MAC-10 | Indigo", "consumer", 130),
+    ("Nova | Predator", "consumer", 145),
+    ("UMP-45 | Scorched", "consumer", 160),
+    ("Five-SeveN | Forest Night", "consumer", 180),
 ]
 
 
-def build_all_in_items(expensive_items: list) -> list:
-    exp_chance = 0.08
+def build_high_risk_items(expensive_items: list) -> list:
+    exp_chance = 0.25
     total_exp_chance = exp_chance * len(expensive_items)
     rem_chance = max(1.0, 100.0 - total_exp_chance)
-    per_trash = rem_chance / len(ALL_IN_TRASH_SKINS)
+    per_trash = rem_chance / len(HIGH_RISK_TRASH_SKINS)
 
     items = []
-    for name, rarity, price in ALL_IN_TRASH_SKINS:
+    for name, rarity, price in HIGH_RISK_TRASH_SKINS:
         items.append({"name": name, "rarity": rarity, "price": price, "chance": round(per_trash, 4)})
     for it in expensive_items:
         items.append({**it, "chance": exp_chance})
     return items
 
 
-# Цены скинов приведены к ориентировочным ценам CS2 в рублях, а шансы в обычных кейсах смещены в сторону дешёвых предметов
+# 14 кейсов в стиле Case-Battle с ценами в рублях и сбалансированными шансами
 CASES = [
     {
         "id": "starter_scout",
-        "name": "Разведка (Старт)",
+        "name": "Разведка",
         "tag": "classic",
-        "price": 180,
+        "price": 220,
         "items": [
             {"name": "P250 | Sand Dune", "rarity": "consumer", "price": 20, "chance": 38.0},
-            {"name": "Glock-18 | Groundwater", "rarity": "consumer", "price": 45, "chance": 30.0},
-            {"name": "AK-47 | Safari Mesh", "rarity": "consumer", "price": 190, "chance": 18.0},
+            {"name": "Glock-18 | Groundwater", "rarity": "consumer", "price": 45, "chance": 29.0},
+            {"name": "AK-47 | Safari Mesh", "rarity": "consumer", "price": 190, "chance": 17.5},
             {"name": "USP-S | Cortex", "rarity": "restricted", "price": 420, "chance": 9.5},
-            {"name": "AK-47 | Slate", "rarity": "restricted", "price": 1450, "chance": 3.5},
-            {"name": "AWP | Atheris", "rarity": "classified", "price": 1650, "chance": 1.0},
+            {"name": "AK-47 | Slate", "rarity": "restricted", "price": 1450, "chance": 4.2},
+            {"name": "AWP | Atheris", "rarity": "classified", "price": 1650, "chance": 1.8},
+        ],
+    },
+    {
+        "id": "battle_street",
+        "name": "Уличный батл",
+        "tag": "classic",
+        "price": 550,
+        "items": [
+            {"name": "SSG 08 | Abyss", "rarity": "consumer", "price": 140, "chance": 35.0},
+            {"name": "Glock-18 | Vogue", "rarity": "restricted", "price": 680, "chance": 28.0},
+            {"name": "AK-47 | Slate", "rarity": "restricted", "price": 1450, "chance": 18.0},
+            {"name": "AWP | Mortis", "rarity": "classified", "price": 1950, "chance": 11.0},
+            {"name": "USP-S | Neo-Noir", "rarity": "classified", "price": 2400, "chance": 5.5},
+            {"name": "AWP | Neo-Noir", "rarity": "classified", "price": 3800, "chance": 2.5},
         ],
     },
     {
         "id": "standard_ak",
         "name": "Калашников кейс",
         "tag": "classic",
-        "price": 1200,
+        "price": 1250,
         "items": [
-            {"name": "AK-47 | Safari Mesh", "rarity": "consumer", "price": 190, "chance": 34.0},
+            {"name": "AK-47 | Safari Mesh", "rarity": "consumer", "price": 190, "chance": 33.0},
             {"name": "AK-47 | Slate", "rarity": "restricted", "price": 1450, "chance": 24.0},
             {"name": "AK-47 | Emerald Pinstripe", "rarity": "restricted", "price": 2300, "chance": 16.0},
             {"name": "AK-47 | Phantom Disruptor", "rarity": "classified", "price": 2900, "chance": 10.5},
-            {"name": "AK-47 | Redline", "rarity": "classified", "price": 4600, "chance": 7.0},
-            {"name": "AK-47 | Neon Rider", "rarity": "covert", "price": 8200, "chance": 4.2},
-            {"name": "AK-47 | Empress", "rarity": "covert", "price": 6900, "chance": 2.3},
-            {"name": "AK-47 | Asiimov", "rarity": "covert", "price": 5400, "chance": 1.2},
-            {"name": "AK-47 | Vulcan", "rarity": "covert", "price": 32000, "chance": 0.55},
-            {"name": "AK-47 | Fire Serpent", "rarity": "covert", "price": 165000, "chance": 0.2},
-            {"name": "AK-47 | Wild Lotus", "rarity": "covert", "price": 420000, "chance": 0.05},
+            {"name": "AK-47 | Redline", "rarity": "classified", "price": 4600, "chance": 7.5},
+            {"name": "AK-47 | Asiimov", "rarity": "covert", "price": 5400, "chance": 4.2},
+            {"name": "AK-47 | Empress", "rarity": "covert", "price": 6900, "chance": 2.4},
+            {"name": "AK-47 | Neon Rider", "rarity": "covert", "price": 8200, "chance": 1.4},
+            {"name": "AK-47 | Vulcan", "rarity": "covert", "price": 32000, "chance": 0.7},
+            {"name": "AK-47 | Fire Serpent", "rarity": "covert", "price": 165000, "chance": 0.22},
+            {"name": "AK-47 | Wild Lotus", "rarity": "covert", "price": 420000, "chance": 0.08},
         ],
     },
     {
         "id": "standard_awp",
         "name": "Снайперский кейс",
         "tag": "classic",
-        "price": 1450,
+        "price": 1500,
         "items": [
-            {"name": "SSG 08 | Abyss", "rarity": "consumer", "price": 140, "chance": 35.0},
+            {"name": "SSG 08 | Abyss", "rarity": "consumer", "price": 140, "chance": 34.0},
             {"name": "SCAR-20 | Cyrex", "rarity": "restricted", "price": 520, "chance": 24.0},
             {"name": "AWP | Atheris", "rarity": "classified", "price": 1650, "chance": 17.0},
             {"name": "AWP | Mortis", "rarity": "classified", "price": 1950, "chance": 10.5},
-            {"name": "AWP | Neo-Noir", "rarity": "classified", "price": 3800, "chance": 6.8},
-            {"name": "AWP | Asiimov", "rarity": "covert", "price": 8900, "chance": 3.8},
-            {"name": "AWP | Wildfire", "rarity": "covert", "price": 11500, "chance": 1.9},
-            {"name": "AWP | Lightning Strike", "rarity": "covert", "price": 48000, "chance": 0.7},
-            {"name": "AWP | Desert Hydra", "rarity": "covert", "price": 190000, "chance": 0.22},
-            {"name": "AWP | Dragon Lore", "rarity": "covert", "price": 780000, "chance": 0.08},
+            {"name": "AWP | Neo-Noir", "rarity": "classified", "price": 3800, "chance": 7.0},
+            {"name": "AWP | Asiimov", "rarity": "covert", "price": 8900, "chance": 4.2},
+            {"name": "AWP | Wildfire", "rarity": "covert", "price": 11500, "chance": 2.0},
+            {"name": "AWP | Lightning Strike", "rarity": "covert", "price": 48000, "chance": 0.9},
+            {"name": "AWP | Desert Hydra", "rarity": "covert", "price": 190000, "chance": 0.3},
+            {"name": "AWP | Dragon Lore", "rarity": "covert", "price": 780000, "chance": 0.1},
         ],
     },
     {
         "id": "standard_neon",
         "name": "Неоновый кейс",
         "tag": "classic",
-        "price": 1100,
+        "price": 1150,
         "items": [
-            {"name": "Glock-18 | Vogue", "rarity": "restricted", "price": 680, "chance": 38.0},
-            {"name": "USP-S | Neo-Noir", "rarity": "classified", "price": 2400, "chance": 27.0},
+            {"name": "Glock-18 | Vogue", "rarity": "restricted", "price": 680, "chance": 37.0},
+            {"name": "USP-S | Neo-Noir", "rarity": "classified", "price": 2400, "chance": 26.0},
             {"name": "MP9 | Starlight Protector", "rarity": "classified", "price": 4900, "chance": 18.0},
-            {"name": "M4A4 | Temukau", "rarity": "covert", "price": 5600, "chance": 10.0},
-            {"name": "M4A1-S | Printstream", "rarity": "covert", "price": 14500, "chance": 5.5},
-            {"name": "Karambit | Doppler", "rarity": "knife", "price": 115000, "chance": 1.5},
+            {"name": "M4A4 | Temukau", "rarity": "covert", "price": 5600, "chance": 10.5},
+            {"name": "M4A1-S | Printstream", "rarity": "covert", "price": 14500, "chance": 6.5},
+            {"name": "Karambit | Doppler", "rarity": "knife", "price": 115000, "chance": 2.0},
         ],
     },
     {
         "id": "fifty_fifty_box",
         "name": "50/50 Контраст",
         "tag": "classic",
-        "price": 950,
+        "price": 1050,
         "items": [
-            {"name": "P250 | Sand Dune", "rarity": "consumer", "price": 20, "chance": 50.0},
-            {"name": "MP9 | Starlight Protector", "rarity": "classified", "price": 4900, "chance": 28.0},
-            {"name": "M4A1-S | Printstream", "rarity": "covert", "price": 14500, "chance": 16.0},
-            {"name": "Butterfly Knife | Fade", "rarity": "knife", "price": 155000, "chance": 6.0},
+            {"name": "P250 | Sand Dune", "rarity": "consumer", "price": 20, "chance": 48.0},
+            {"name": "MP9 | Starlight Protector", "rarity": "classified", "price": 4900, "chance": 27.0},
+            {"name": "M4A1-S | Printstream", "rarity": "covert", "price": 14500, "chance": 17.0},
+            {"name": "Butterfly Knife | Fade", "rarity": "knife", "price": 155000, "chance": 8.0},
+        ],
+    },
+    {
+        "id": "cobalt_rush",
+        "name": "Кобальт Раш",
+        "tag": "classic",
+        "price": 2400,
+        "items": [
+            {"name": "USP-S | Neo-Noir", "rarity": "classified", "price": 2400, "chance": 36.0},
+            {"name": "MP9 | Starlight Protector", "rarity": "classified", "price": 4900, "chance": 26.0},
+            {"name": "M4A4 | Temukau", "rarity": "covert", "price": 5600, "chance": 18.0},
+            {"name": "AWP | Asiimov", "rarity": "covert", "price": 8900, "chance": 11.0},
+            {"name": "M4A1-S | Printstream", "rarity": "covert", "price": 14500, "chance": 6.5},
+            {"name": "AK-47 | Vulcan", "rarity": "covert", "price": 32000, "chance": 2.5},
+        ],
+    },
+    {
+        "id": "gold_syndicate",
+        "name": "Золотой Синдикат",
+        "tag": "classic",
+        "price": 6800,
+        "items": [
+            {"name": "M4A4 | Temukau", "rarity": "covert", "price": 5600, "chance": 35.0},
+            {"name": "AWP | Asiimov", "rarity": "covert", "price": 8900, "chance": 27.0},
+            {"name": "M4A1-S | Printstream", "rarity": "covert", "price": 14500, "chance": 17.0},
+            {"name": "Falchion Knife | Slaughter", "rarity": "knife", "price": 24000, "chance": 10.5},
+            {"name": "AK-47 | Vulcan", "rarity": "covert", "price": 32000, "chance": 6.5},
+            {"name": "Flip Knife | Tiger Tooth", "rarity": "knife", "price": 46000, "chance": 4.0},
+        ],
+    },
+    {
+        "id": "gloves_arena",
+        "name": "Арена Перчаток",
+        "tag": "classic",
+        "price": 22000,
+        "items": [
+            {"name": "Falchion Knife | Slaughter", "rarity": "knife", "price": 24000, "chance": 34.0},
+            {"name": "Flip Knife | Tiger Tooth", "rarity": "knife", "price": 46000, "chance": 26.0},
+            {"name": "Karambit | Doppler", "rarity": "knife", "price": 115000, "chance": 18.0},
+            {"name": "M9 Bayonet | Lore", "rarity": "knife", "price": 135000, "chance": 11.0},
+            {"name": "Sport Gloves | Vice", "rarity": "knife", "price": 240000, "chance": 7.0},
+            {"name": "Sport Gloves | Pandora's Box", "rarity": "knife", "price": 650000, "chance": 4.0},
         ],
     },
     {
@@ -306,44 +412,44 @@ CASES = [
         ],
     },
     {
-        "id": "allin_500",
-        "name": "Ва-банк: Старт 500",
-        "tag": "all_in",
+        "id": "risk_500",
+        "name": "Искра 500",
+        "tag": "high_risk",
         "price": 500,
-        "items": build_all_in_items([
+        "items": build_high_risk_items([
             {"name": "AWP | Atheris", "rarity": "classified", "price": 1650},
             {"name": "M4A1-S | Printstream", "rarity": "covert", "price": 14500},
             {"name": "Karambit | Doppler", "rarity": "knife", "price": 115000},
         ]),
     },
     {
-        "id": "allin_900",
-        "name": "Ва-банк: Риск 900",
-        "tag": "all_in",
+        "id": "risk_900",
+        "name": "Импульс 900",
+        "tag": "high_risk",
         "price": 900,
-        "items": build_all_in_items([
+        "items": build_high_risk_items([
             {"name": "AWP | Asiimov", "rarity": "covert", "price": 8900},
             {"name": "M4A1-S | Printstream", "rarity": "covert", "price": 14500},
             {"name": "Butterfly Knife | Fade", "rarity": "knife", "price": 155000},
         ]),
     },
     {
-        "id": "allin_1500",
-        "name": "Ва-банк: Вынос 1500",
-        "tag": "all_in",
+        "id": "risk_1500",
+        "name": "Шторм 1500",
+        "tag": "high_risk",
         "price": 1500,
-        "items": build_all_in_items([
+        "items": build_high_risk_items([
             {"name": "M4A1-S | Printstream", "rarity": "covert", "price": 14500},
             {"name": "AK-47 | Vulcan", "rarity": "covert", "price": 32000},
             {"name": "M9 Bayonet | Lore", "rarity": "knife", "price": 135000},
         ]),
     },
     {
-        "id": "allin_3000",
-        "name": "Ва-банк: Бездна 3000",
-        "tag": "all_in",
+        "id": "risk_3000",
+        "name": "Бездна 3000",
+        "tag": "high_risk",
         "price": 3000,
-        "items": build_all_in_items([
+        "items": build_high_risk_items([
             {"name": "AK-47 | Vulcan", "rarity": "covert", "price": 32000},
             {"name": "Karambit | Gamma Doppler", "rarity": "knife", "price": 320000},
             {"name": "Sport Gloves | Pandora's Box", "rarity": "knife", "price": 650000},
@@ -407,15 +513,15 @@ def get_user(uid, tg_username: str = "", is_new_out: list | None = None) -> dict
             "last_free_topup": 0,
             "quest_opens": 0,
             "quest_claimed": False,
-            "trade_url": "",
-            "email": "",
             "referred_by": "",
             "referrals_count": 0,
             "referral_earned": 0.0,
+            "daily_best_drop": {},
             "stats": {
                 "opened_cases": 0,
                 "upgrades_count": 0,
                 "contracts_count": 0,
+                "battles_count": 0,
                 "best_drop": None,
             },
         }
@@ -433,17 +539,66 @@ def get_user(uid, tg_username: str = "", is_new_out: list | None = None) -> dict
     u.setdefault("last_free_topup", 0)
     u.setdefault("quest_opens", 0)
     u.setdefault("quest_claimed", False)
-    u.setdefault("trade_url", "")
-    u.setdefault("email", "")
     u.setdefault("referred_by", "")
     u.setdefault("referrals_count", 0)
     u.setdefault("referral_earned", 0.0)
+    u.setdefault("daily_best_drop", {})
     st = u.setdefault("stats", {})
     st.setdefault("opened_cases", 0)
     st.setdefault("upgrades_count", 0)
     st.setdefault("contracts_count", 0)
+    st.setdefault("battles_count", 0)
     st.setdefault("best_drop", None)
     return u
+
+
+def register_best_drop(user: dict, item: dict, source_label: str) -> None:
+    st = user["stats"]
+    price = float(item.get("price", 0))
+    current_best = st.get("best_drop")
+    if not current_best or price >= float(current_best.get("price", 0)):
+        st["best_drop"] = {
+            "name": item.get("name"),
+            "rarity": item.get("rarity"),
+            "price": round(price, 2),
+            "image": get_skin_image(item.get("name", "")),
+            "source": source_label,
+        }
+
+    day = today_key()
+    dbd = user.setdefault("daily_best_drop", {})
+    cur_day_best = dbd.get(day)
+    if not cur_day_best or price >= float(cur_day_best.get("price", 0)):
+        dbd[day] = {
+            "name": item.get("name"),
+            "price": round(price, 2),
+            "source": source_label,
+        }
+        # Оставляем записи только за последние 3 дня
+        for k in list(dbd.keys()):
+            if k < day and len(dbd) > 3:
+                dbd.pop(k, None)
+
+
+def get_daily_best_leaderboard() -> list[dict]:
+    day = today_key()
+    board = []
+    for uid, u in DB.items():
+        if not isinstance(u, dict):
+            continue
+        dbd = u.get("daily_best_drop") if isinstance(u.get("daily_best_drop"), dict) else {}
+        entry = dbd.get(day)
+        if entry and float(entry.get("price", 0)) > 0:
+            board.append({
+                "uid": uid,
+                "nickname": u.get("nickname") or f"User_{uid[-4:]}",
+                "skin_name": entry.get("name", ""),
+                "price": round(float(entry.get("price", 0)), 2),
+                "source": entry.get("source", ""),
+                "opened_cases": int((u.get("stats") or {}).get("opened_cases", 0)),
+            })
+    board.sort(key=lambda x: x["price"], reverse=True)
+    return board[:10]
 
 
 def apply_referral_if_eligible(invited_uid: str, inviter_uid: str, is_new_user: bool) -> bool:
@@ -461,22 +616,9 @@ def apply_referral_if_eligible(invited_uid: str, inviter_uid: str, is_new_user: 
     inviter_user["referrals_count"] = int(inviter_user.get("referrals_count", 0)) + 1
     inviter_user["referral_earned"] = round(float(inviter_user.get("referral_earned", 0.0)) + REFERRAL_REWARD, 2)
     inviter_user["balance"] = round(float(inviter_user.get("balance", 0.0)) + REFERRAL_REWARD, 2)
+    append_activity_log(inv_key, invited_user["nickname"], "referral", f"Реф от {inviter_user['nickname']} (+{REFERRAL_REWARD:.0f} ₽)")
     persist_all()
     return True
-
-
-def register_best_drop(user: dict, item: dict, source_label: str) -> None:
-    st = user["stats"]
-    current_best = st.get("best_drop")
-    price = float(item.get("price", 0))
-    if not current_best or price >= float(current_best.get("price", 0)):
-        st["best_drop"] = {
-            "name": item.get("name"),
-            "rarity": item.get("rarity"),
-            "price": round(price, 2),
-            "image": get_skin_image(item.get("name", "")),
-            "source": source_label,
-        }
 
 
 def get_enriched_cases() -> list:
@@ -557,10 +699,76 @@ def compute_stars_bonus_and_rub(uid: str, stars: int, code_input: str) -> tuple[
             raise ValueError("Неверный или просроченный промокод")
         if str(uid) in promo.get("used_by", []):
             raise ValueError("Этот промокод уже активирован")
-        bonus_pct = int(promo.get("bonus_pct", 15))
+        bonus_pct = int(promo.get("bonus_pct", 10))
         applied_code = clean_code
     added_rub = round(base_rub * (1.0 + bonus_pct / 100.0), 2)
     return base_rub, bonus_pct, added_rub, applied_code
+
+
+def build_admin_report_text(since_ts: int) -> str:
+    rows = read_recent_activity(since_ts)
+    total_opened = sum(int((u.get("stats") or {}).get("opened_cases", 0)) for u in DB.values() if isinstance(u, dict))
+    total_users = len(DB)
+    lb = get_daily_best_leaderboard()
+
+    lines = [
+        "📊 <b>ОТЧЁТ CASERR (раз в 20 часов)</b>",
+        f"👥 Игроков в базе: <b>{total_users}</b>",
+        f"📦 Всего открыто кейсов: <b>{total_opened}</b>",
+        f"📝 Действий за период: <b>{len(rows)}</b>",
+        "",
+        "🏆 <b>ТОП ЛУЧШЕГО ДРОПА ЗА ДЕНЬ:</b>",
+    ]
+    if lb:
+        for idx, item in enumerate(lb, 1):
+            lines.append(
+                f"{idx}. <b>{item['nickname']}</b> — {item['skin_name']} (<b>{item['price']:.0f} ₽</b>, кейсов: {item['opened_cases']})"
+            )
+    else:
+        lines.append("Пока нет дропов за сегодня.")
+
+    lines.append("")
+    lines.append("🕒 <b>ПОСЛЕДНИЕ ДЕЙСТВИЯ ИГРОКОВ:</b>")
+    if rows:
+        for r in rows[-35:]:
+            dt = datetime.fromtimestamp(int(r.get("ts", 0)), tz=timezone.utc).strftime("%H:%M")
+            lines.append(f"[{dt}] <b>{r.get('nickname')}</b> ({r.get('uid')}): {r.get('details')}")
+    else:
+        lines.append("Активности за период не зафиксировано.")
+
+    text = "\n".join(lines)
+    return text[:4000]
+
+
+async def send_admin_report_now(force_all_today: bool = False) -> bool:
+    if not ADMIN_CHAT_ID:
+        return False
+    try:
+        target_id = int(ADMIN_CHAT_ID)
+    except ValueError:
+        return False
+
+    now = int(time.time())
+    last_ts = int(META_STATE.get("last_admin_report_ts") or (now - ADMIN_REPORT_INTERVAL))
+    since_ts = 0 if force_all_today else last_ts
+    report_text = build_admin_report_text(since_ts)
+    try:
+        await bot.send_message(target_id, report_text, parse_mode="HTML")
+        META_STATE["last_admin_report_ts"] = now
+        persist_all()
+        return True
+    except Exception as e:
+        logging.warning("Не удалось отправить отчёт админу: %s", e)
+        return False
+
+
+async def admin_report_scheduler() -> None:
+    while True:
+        await asyncio.sleep(300)
+        now = int(time.time())
+        last_ts = int(META_STATE.get("last_admin_report_ts") or now)
+        if now - last_ts >= ADMIN_REPORT_INTERVAL:
+            await send_admin_report_now(force_all_today=False)
 
 
 async def handle_index(request: web.Request) -> web.Response:
@@ -595,9 +803,9 @@ async def handle_state(request: web.Request) -> web.Response:
         "referral_earned": round(float(user.get("referral_earned", 0.0)), 2),
         "quest_opens": user["quest_opens"],
         "quest_claimed": user["quest_claimed"],
-        "trade_url": user["trade_url"],
-        "email": user["email"],
         "stats": user["stats"],
+        "leaderboard": get_daily_best_leaderboard(),
+        "battles": BATTLES[:20],
         "cases": get_enriched_cases(),
         "upgrade_pool": get_enriched_upgrade_pool(),
         "modes": MODES_INFO,
@@ -614,6 +822,165 @@ async def handle_state(request: web.Request) -> web.Response:
 
 async def handle_live_feed(request: web.Request) -> web.Response:
     return web.json_response({"live_feed": LIVE_FEED[:25]})
+
+
+async def handle_battles_list(request: web.Request) -> web.Response:
+    return web.json_response({"battles": BATTLES[:20]})
+
+
+async def handle_battle_create(request: web.Request) -> web.Response:
+    data = await request.json()
+    uid = str(data.get("uid", "guest"))
+    tg_nick = str(data.get("username") or "")
+    case_id = str(data.get("case_id") or "")
+    try:
+        max_players = int(data.get("max_players", 2))
+    except (TypeError, ValueError):
+        max_players = 2
+    max_players = 4 if max_players == 4 else 2
+
+    user = get_user(uid, tg_nick)
+    case = next((c for c in CASES if c["id"] == case_id), None)
+    if not case:
+        return web.json_response({"error": "Кейс не найден"}, status=400)
+
+    price = float(case["price"])
+    if float(user["balance"]) < price:
+        return web.json_response({"error": f"Недостаточно средств (нужно {price:.0f} ₽)"}, status=400)
+
+    user["balance"] = round(float(user["balance"]) - price, 2)
+    user["stats"]["battles_count"] = int(user["stats"].get("battles_count", 0)) + 1
+
+    won = pick_weighted(case["items"])
+    drop = make_item_instance(won["name"], won["rarity"], won["price"], case["id"], case["name"])
+
+    battle = {
+        "id": f"battle_{int(time.time() * 1000)}_{random.randint(100, 999)}",
+        "case_id": case["id"],
+        "case_name": case["name"],
+        "case_image": get_skin_image(case["items"][0]["name"]),
+        "price": price,
+        "max_players": max_players,
+        "status": "waiting",
+        "winner_uid": None,
+        "winner_nick": None,
+        "created_at": int(time.time()),
+        "players": [
+            {
+                "uid": uid,
+                "nickname": user["nickname"],
+                "is_bot": False,
+                "drop": drop,
+                "total": round(float(drop["price"]), 2),
+            }
+        ],
+    }
+    BATTLES.insert(0, battle)
+    del BATTLES[30:]
+
+    append_activity_log(uid, user["nickname"], "battle_create", f"Создал батл ({case['name']}, {price:.0f} ₽), выпало {drop['name']} ({drop['price']:.0f} ₽)")
+    persist_all()
+
+    return web.json_response({
+        "ok": True,
+        "balance": user["balance"],
+        "battle": battle,
+        "battles": BATTLES[:20],
+        "stats": user["stats"],
+    })
+
+
+async def handle_battle_join(request: web.Request) -> web.Response:
+    data = await request.json()
+    uid = str(data.get("uid", "guest"))
+    tg_nick = str(data.get("username") or "")
+    battle_id = str(data.get("battle_id") or "")
+    fill_bots = bool(data.get("fill_bots", False))
+
+    battle = next((b for b in BATTLES if str(b.get("id")) == battle_id), None)
+    if not battle:
+        return web.json_response({"error": "Батл не найден"}, status=404)
+    if battle.get("status") == "finished":
+        return web.json_response({"error": "Батл уже завершён"}, status=400)
+
+    case = next((c for c in CASES if c["id"] == battle.get("case_id")), CASES[0])
+    price = float(battle.get("price", case["price"]))
+    max_players = int(battle.get("max_players", 2))
+    players = battle.setdefault("players", [])
+
+    if not fill_bots:
+        user = get_user(uid, tg_nick)
+        if any(str(p.get("uid")) == uid for p in players):
+            return web.json_response({"error": "Ты уже участвуешь в этом батле"}, status=400)
+        if len(players) >= max_players:
+            return web.json_response({"error": "Места в батле заняты"}, status=400)
+        if float(user["balance"]) < price:
+            return web.json_response({"error": f"Недостаточно средств (нужно {price:.0f} ₽)"}, status=400)
+
+        user["balance"] = round(float(user["balance"]) - price, 2)
+        user["stats"]["battles_count"] = int(user["stats"].get("battles_count", 0)) + 1
+        won = pick_weighted(case["items"])
+        drop = make_item_instance(won["name"], won["rarity"], won["price"], case["id"], case["name"])
+        players.append({
+            "uid": uid,
+            "nickname": user["nickname"],
+            "is_bot": False,
+            "drop": drop,
+            "total": round(float(drop["price"]), 2),
+        })
+        append_activity_log(uid, user["nickname"], "battle_join", f"Вошёл в батл {case['name']}, выпало {drop['name']} ({drop['price']:.0f} ₽)")
+
+    bot_names = ["SniperBot", "CaseHunter", "AwpMaster", "RushB_Pro"]
+    while len(players) < max_players:
+        b_idx = len(players) + 1
+        b_won = pick_weighted(case["items"])
+        b_drop = make_item_instance(b_won["name"], b_won["rarity"], b_won["price"], case["id"], case["name"])
+        players.append({
+            "uid": f"bot_{b_idx}_{random.randint(10, 99)}",
+            "nickname": random.choice(bot_names),
+            "is_bot": True,
+            "drop": b_drop,
+            "total": round(float(b_drop["price"]), 2),
+        })
+
+    winner = max(players, key=lambda p: float(p.get("total", 0)))
+    battle["status"] = "finished"
+    battle["winner_uid"] = winner["uid"]
+    battle["winner_nick"] = winner["nickname"]
+
+    # Победитель забирает все выбитые предметы участников
+    won_balance_out = None
+    won_inv_out = None
+    for p in players:
+        p_drop = p.get("drop")
+        if p_drop:
+            if not winner.get("is_bot") and str(winner.get("uid")) in DB:
+                w_user = get_user(str(winner["uid"]))
+                w_user["inventory"].append(dict(p_drop))
+                register_best_drop(w_user, p_drop, f"Батл: {case['name']}")
+            if not p.get("is_bot") and str(p.get("uid")) in DB:
+                p_user = get_user(str(p["uid"]))
+                register_best_drop(p_user, p_drop, f"Батл: {case['name']}")
+                push_real_live_drop(p_user["nickname"], p_drop["name"], p_drop["rarity"], p_drop["price"], case["id"], f"Батл • {case['name']}")
+
+    if not winner.get("is_bot") and str(winner.get("uid")) in DB:
+        w_user = get_user(str(winner["uid"]))
+        append_activity_log(str(winner["uid"]), w_user["nickname"], "battle_win", f"Победил в батле {case['name']}, забрал {len(players)} скинов")
+
+    if uid in DB:
+        cur_u = get_user(uid)
+        won_balance_out = cur_u["balance"]
+        won_inv_out = cur_u["inventory"]
+
+    persist_all()
+    return web.json_response({
+        "ok": True,
+        "battle": battle,
+        "battles": BATTLES[:20],
+        "balance": won_balance_out,
+        "inventory": won_inv_out,
+        "leaderboard": get_daily_best_leaderboard(),
+    })
 
 
 async def handle_free_topup(request: web.Request) -> web.Response:
@@ -634,6 +1001,7 @@ async def handle_free_topup(request: web.Request) -> web.Response:
         }, status=400)
     user["last_free_topup"] = now
     user["balance"] = round(float(user["balance"]) + FREE_TOPUP_AMOUNT, 2)
+    append_activity_log(uid, user["nickname"], "free_topup", f"Бесплатное пополнение +{FREE_TOPUP_AMOUNT:.0f} ₽")
     persist_all()
     return web.json_response({
         "ok": True,
@@ -659,7 +1027,7 @@ async def handle_promo_check(request: web.Request) -> web.Response:
     return web.json_response({
         "ok": True,
         "code": promo["code"],
-        "bonus_pct": int(promo.get("bonus_pct", 15)),
+        "bonus_pct": int(promo.get("bonus_pct", 10)),
     })
 
 
@@ -724,49 +1092,11 @@ async def handle_stars_invoice_link(request: web.Request) -> web.Response:
     })
 
 
-async def handle_stars_verify(request: web.Request) -> web.Response:
-    """Проверяет статус оплаченного счёта по payload без ручной накрутки."""
-    data = await request.json()
-    uid = str(data.get("uid", "guest"))
-    payload = str(data.get("payload") or "").strip()
-    inv = PENDING_STAR_INVOICES.get(payload)
-    if not inv or str(inv.get("uid")) != uid:
-        return web.json_response({"error": "Платёж не найден"}, status=404)
-    user = get_user(uid)
-    return web.json_response({
-        "ok": True,
-        "paid": bool(inv.get("paid")),
-        "added_rub": float(inv.get("added_rub", 0)),
-        "balance": round(float(user.get("balance", 0)), 2),
-    })
-
-
-async def handle_profile(request: web.Request) -> web.Response:
-    data = await request.json()
-    uid = str(data.get("uid", "guest"))
-    tg_nick = str(data.get("username") or "")
-    user = get_user(uid, tg_nick)
-    if "trade_url" in data:
-        user["trade_url"] = str(data.get("trade_url") or "").strip()[:240]
-    if "email" in data:
-        user["email"] = str(data.get("email") or "").strip()[:120]
-    persist_all()
-    return web.json_response({
-        "ok": True,
-        "nickname": user["nickname"],
-        "trade_url": user["trade_url"],
-        "email": user["email"],
-        "stats": user["stats"],
-    })
-
-
 async def handle_open(request: web.Request) -> web.Response:
     data = await request.json()
     uid = str(data.get("uid", "guest"))
     tg_nick = str(data.get("username") or "")
     case_id = data.get("case_id")
-    mode = str(data.get("mode") or "default").strip().lower()
-    is_sandbox = mode == "sandbox"
 
     try:
         count = int(data.get("count", 1))
@@ -779,17 +1109,16 @@ async def handle_open(request: web.Request) -> web.Response:
     if not case:
         return web.json_response({"error": "Кейс не найден"}, status=400)
 
-    total_cost = 0.0 if is_sandbox else round(float(case["price"]) * count, 2)
-    if not is_sandbox and float(user["balance"]) < total_cost:
+    total_cost = round(float(case["price"]) * count, 2)
+    if float(user["balance"]) < total_cost:
         return web.json_response({"error": f"Недостаточно средств (нужно {total_cost:.0f} ₽)"}, status=400)
 
-    if not is_sandbox:
-        user["balance"] = round(float(user["balance"]) - total_cost, 2)
-        user["stats"]["opened_cases"] = int(user["stats"].get("opened_cases", 0)) + count
-        user["quest_opens"] = int(user.get("quest_opens", 0)) + count
-        if user["quest_opens"] >= 3 and not user.get("quest_claimed"):
-            user["quest_claimed"] = True
-            user["balance"] = round(float(user["balance"]) + 350.0, 2)
+    user["balance"] = round(float(user["balance"]) - total_cost, 2)
+    user["stats"]["opened_cases"] = int(user["stats"].get("opened_cases", 0)) + count
+    user["quest_opens"] = int(user.get("quest_opens", 0)) + count
+    if user["quest_opens"] >= 3 and not user.get("quest_claimed"):
+        user["quest_claimed"] = True
+        user["balance"] = round(float(user["balance"]) + 350.0, 2)
 
     drops = []
     roulettes = []
@@ -804,10 +1133,9 @@ async def handle_open(request: web.Request) -> web.Response:
             salt=idx,
         )
         drops.append(drop)
-        if not is_sandbox:
-            user["inventory"].append(drop)
-            register_best_drop(user, drop, case["name"])
-            push_real_live_drop(user["nickname"], drop["name"], drop["rarity"], drop["price"], case["id"], case["name"])
+        user["inventory"].append(drop)
+        register_best_drop(user, drop, case["name"])
+        push_real_live_drop(user["nickname"], drop["name"], drop["rarity"], drop["price"], case["id"], case["name"])
 
         reel = []
         for _ in range(30):
@@ -821,8 +1149,9 @@ async def handle_open(request: web.Request) -> web.Response:
         reel[24] = dict(drop)
         roulettes.append(reel)
 
-    if not is_sandbox:
-        persist_all()
+    drop_names = ", ".join(f"{d['name']} ({d['price']:.0f} ₽)" for d in drops[:5])
+    append_activity_log(uid, user["nickname"], "open_case", f"Открыл {count}x «{case['name']}» за {total_cost:.0f} ₽ -> {drop_names}")
+    persist_all()
 
     return web.json_response({
         "balance": user["balance"],
@@ -832,10 +1161,10 @@ async def handle_open(request: web.Request) -> web.Response:
         "roulettes": roulettes,
         "inventory": user["inventory"],
         "stats": user["stats"],
+        "leaderboard": get_daily_best_leaderboard(),
         "quest_opens": user["quest_opens"],
         "quest_claimed": user["quest_claimed"],
         "live_feed": LIVE_FEED[:25],
-        "sandbox": is_sandbox,
         "count": count,
         "total_cost": total_cost,
     })
@@ -872,8 +1201,7 @@ async def handle_upgrade(request: web.Request) -> web.Response:
 
     input_value = float(source_item.get("price", 0)) + extra_cash
     target_price = max(1.0, float(target["price"]))
-    # Честный шанс без искусственного порога в 5% (от 0.5% до 80%)
-    raw_chance = (input_value / target_price) * 0.80 * 100.0
+    raw_chance = (input_value / target_price) * 0.82 * 100.0
     chance = round(max(0.5, min(80.0, raw_chance)), 1)
 
     roll = round(random.uniform(0.5, 99.5), 1)
@@ -898,6 +1226,9 @@ async def handle_upgrade(request: web.Request) -> web.Response:
             won_item["case_id"] or "standard_ak",
             "Апгрейд",
         )
+        append_activity_log(uid, user["nickname"], "upgrade_win", f"Апгрейд УСПЕХ ({chance}%): {source_item['name']} -> {won_item['name']} ({won_item['price']:.0f} ₽)")
+    else:
+        append_activity_log(uid, user["nickname"], "upgrade_fail", f"Апгрейд НЕУДАЧА ({chance}%, ролл {roll}%): сгорел {source_item['name']}")
 
     persist_all()
     return web.json_response({
@@ -908,6 +1239,7 @@ async def handle_upgrade(request: web.Request) -> web.Response:
         "balance": user["balance"],
         "inventory": user["inventory"],
         "stats": user["stats"],
+        "leaderboard": get_daily_best_leaderboard(),
         "live_feed": LIVE_FEED[:25],
     })
 
@@ -944,13 +1276,13 @@ async def handle_contract(request: web.Request) -> web.Response:
     user["inventory"] = new_inv
     user["stats"]["contracts_count"] = int(user["stats"].get("contracts_count", 0)) + 1
 
-    # Пониженные шансы окупа в контрактах: в 75% случаев выход ниже входа, в 25% — умеренный плюс до 1.35x
-    min_out = max(1.0, round(total_in * 0.35, 2))
-    max_out = max(min_out + 1.0, round(total_in * 1.35, 2))
-    if random.random() < 0.75:
-        out_price = round(random.uniform(min_out, max(min_out + 0.5, total_in * 0.92)), 2)
+    # Диапазон дропа 0.55x — 2.15x от суммы входа с частым шансом окупа
+    min_out = max(1.0, round(total_in * 0.55, 2))
+    max_out = max(min_out + 1.0, round(total_in * 2.15, 2))
+    if random.random() < 0.52:
+        out_price = round(random.uniform(min(max_out, total_in * 0.98), max_out), 2)
     else:
-        out_price = round(random.uniform(min(max_out, total_in * 0.95), max_out), 2)
+        out_price = round(random.uniform(min_out, max(min_out + 0.5, total_in * 1.15)), 2)
 
     closest = min(UPGRADE_POOL, key=lambda x: abs(float(x["price"]) - out_price))
     crafted = make_item_instance(
@@ -970,6 +1302,7 @@ async def handle_contract(request: web.Request) -> web.Response:
         "standard_ak",
         "Контракт",
     )
+    append_activity_log(uid, user["nickname"], "contract", f"Контракт вход {total_in:.0f} ₽ -> {crafted['name']} ({crafted['price']:.0f} ₽)")
     persist_all()
 
     return web.json_response({
@@ -980,6 +1313,7 @@ async def handle_contract(request: web.Request) -> web.Response:
         "balance": user["balance"],
         "inventory": user["inventory"],
         "stats": user["stats"],
+        "leaderboard": get_daily_best_leaderboard(),
         "live_feed": LIVE_FEED[:25],
     })
 
@@ -994,7 +1328,9 @@ async def handle_sell(request: web.Request) -> web.Response:
     if idx is None:
         return web.json_response({"balance": user["balance"], "inventory": user["inventory"]})
     sold = user["inventory"].pop(idx)
-    user["balance"] = round(float(user["balance"]) + float(sold.get("price", 0)), 2)
+    sold_price = float(sold.get("price", 0))
+    user["balance"] = round(float(user["balance"]) + sold_price, 2)
+    append_activity_log(uid, user["nickname"], "sell", f"Продал {sold.get('name')} за {sold_price:.0f} ₽")
     persist_all()
     return web.json_response({"balance": user["balance"], "inventory": user["inventory"]})
 
@@ -1004,9 +1340,12 @@ async def handle_sell_all(request: web.Request) -> web.Response:
     uid = str(data.get("uid", "guest"))
     tg_nick = str(data.get("username") or "")
     user = get_user(uid, tg_nick)
+    cnt = len(user["inventory"])
     total = sum(float(it.get("price", 0)) for it in user["inventory"])
     user["inventory"] = []
     user["balance"] = round(float(user["balance"]) + total, 2)
+    if cnt > 0:
+        append_activity_log(uid, user["nickname"], "sell_all", f"Продал весь инвентарь ({cnt} шт.) на {total:.0f} ₽")
     persist_all()
     return web.json_response({"balance": user["balance"], "inventory": user["inventory"], "sold_sum": round(total, 2)})
 
@@ -1028,6 +1367,7 @@ async def handle_bonus(request: web.Request) -> web.Response:
         }, status=400)
     user["last_bonus"] = now
     user["balance"] = round(float(user["balance"]) + 200.0, 2)
+    append_activity_log(uid, user["nickname"], "bonus", "Получил бонус +200 ₽")
     persist_all()
     return web.json_response({"balance": user["balance"], "last_bonus": user["last_bonus"]})
 
@@ -1049,6 +1389,9 @@ def create_web_app() -> web.Application:
     app.router.add_get("/", handle_index)
     app.router.add_get("/api/state", handle_state)
     app.router.add_get("/api/live_feed", handle_live_feed)
+    app.router.add_get("/api/battles", handle_battles_list)
+    app.router.add_post("/api/battle/create", handle_battle_create)
+    app.router.add_post("/api/battle/join", handle_battle_join)
     app.router.add_post("/api/open", handle_open)
     app.router.add_post("/api/upgrade", handle_upgrade)
     app.router.add_post("/api/contract", handle_contract)
@@ -1058,8 +1401,6 @@ def create_web_app() -> web.Application:
     app.router.add_post("/api/free_topup", handle_free_topup)
     app.router.add_post("/api/promo_check", handle_promo_check)
     app.router.add_post("/api/stars_invoice_link", handle_stars_invoice_link)
-    app.router.add_post("/api/stars_verify", handle_stars_verify)
-    app.router.add_post("/api/profile", handle_profile)
     return app
 
 
@@ -1071,13 +1412,12 @@ dp.include_router(router)
 
 START_TEXT = (
     "🔫 <b>CASERR</b>\n\n"
-    "Крути кейсы и забирай редкий лут в мини-приложении.\n\n"
-    "🏆 <b>Ежедневный квест</b> — зашёл, выполнил условие, забрал бонус\n"
-    "⏱ <b>Турбо-спин</b> — быстрые прокруты без лишних пауз (внутри кейса)\n"
-    "🎲 <b>Ва-банк</b> — Попытай удачу! Может именно ты окажешься самым везучим и выбьешь дорогой дроп\n"
-    "🧪 <b>Песочница</b> — покрутить и прицениться без лишнего риска\n"
+    "Крути кейсы, участвуй в батлах и забирай редкий лут в мини-приложении.\n\n"
+    "🏆 <b>Ежедневный квест</b> — открой 3 кейса и забери бонус\n"
+    "⚔️ <b>Батлы кейсов</b> — соревнуйся с игроками и забирай весь дроп\n"
+    "⚡ <b>Высокий риск</b> — кейсы с шансом на крупный вынос\n"
     "🤝 <b>Рефералы</b> — +1000 ₽ за каждого приглашённого друга\n\n"
-    "Качай баланс, копи редкости и держи серию побед. Погнали!"
+    "Погнали!"
 )
 
 
@@ -1088,12 +1428,9 @@ def build_start_keyboard(selected_mode: str | None = None) -> InlineKeyboardMark
         [InlineKeyboardButton(text="🎰 Открыть CASERR", web_app=WebAppInfo(url=app_url))],
         [
             InlineKeyboardButton(text="🏆 Квест дня", callback_data="mode:quest"),
-            InlineKeyboardButton(text="🎲 Ва-банк", callback_data="mode:all_in"),
+            InlineKeyboardButton(text="⚡ Высокий риск", callback_data="mode:high_risk"),
         ],
-        [
-            InlineKeyboardButton(text="💳 Пополнить", callback_data="stars_menu"),
-            InlineKeyboardButton(text="🧪 Песочница", callback_data="mode:sandbox"),
-        ],
+        [InlineKeyboardButton(text="💳 Пополнить за ★", callback_data="stars_menu")],
     ])
 
 
@@ -1132,12 +1469,19 @@ async def send_stars_invoice_message(chat_id: int, stars: int, code_input: str =
     )
 
 
+@router.message(Command("admin_report"))
+async def cmd_admin_report(message: Message) -> None:
+    if not ADMIN_CHAT_ID or str(message.from_user.id) != str(ADMIN_CHAT_ID):
+        return
+    await send_admin_report_now(force_all_today=True)
+
+
 @router.message(CommandStart())
 async def cmd_start(message: Message, command: CommandObject | None = None) -> None:
     uid = str(message.from_user.id)
     tg_nick = message.from_user.username or message.from_user.first_name or ""
     created_flag: list[bool] = []
-    get_user(uid, tg_nick, created_flag)
+    u = get_user(uid, tg_nick, created_flag)
 
     args = (command.args or "").strip() if command else ""
     if args.startswith("ref_"):
@@ -1152,6 +1496,10 @@ async def cmd_start(message: Message, command: CommandObject | None = None) -> N
                 )
             except Exception:
                 pass
+
+    if created_flag and created_flag[0]:
+        append_activity_log(uid, u["nickname"], "start", "Новый игрок запустил бота")
+        persist_all()
 
     await message.answer(
         START_TEXT,
@@ -1228,7 +1576,6 @@ async def on_successful_payment(message: Message) -> None:
     payload = sp.invoice_payload or ""
     inv = PENDING_STAR_INVOICES.get(payload)
 
-    # Жёстко блокируем повторное начисление по уже оплаченному payload
     if not inv or inv.get("paid"):
         await message.answer("⚠️ Этот платёж уже был учтён ранее.")
         return
@@ -1251,6 +1598,7 @@ async def on_successful_payment(message: Message) -> None:
             promo.setdefault("used_by", []).append(uid)
 
     user["balance"] = round(float(user["balance"]) + added_rub, 2)
+    append_activity_log(uid, user["nickname"], "stars_pay", f"Оплатил {sp.total_amount} ★ -> +{added_rub:.0f} ₽")
     persist_all()
 
     await message.answer(
@@ -1270,9 +1618,10 @@ async def main() -> None:
     await runner.setup()
     site = web.TCPSite(runner, "0.0.0.0", PORT)
     await site.start()
-    logging.info("HTTP-сервер запущен на 0.0.0.0:%s, URL=%s, bot=@%s", PORT, get_public_url(), BOT_USERNAME)
+    logging.info("HTTP-сервер запущен на 0.0.0.0:%s, DATA_DIR=%s, bot=@%s", PORT, DATA_DIR, BOT_USERNAME)
 
     asyncio.create_task(background_fetch_images())
+    asyncio.create_task(admin_report_scheduler())
 
     try:
         await dp.start_polling(bot)
