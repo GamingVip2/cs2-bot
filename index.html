@@ -1,4 +1,3 @@
-
 <!DOCTYPE html>
 <html lang="ru">
 <head>
@@ -38,7 +37,6 @@
       padding-bottom: 60px;
     }
 
-    /* Top Bar */
     .topbar {
       position: sticky;
       top: 0;
@@ -146,13 +144,6 @@
     }
     .btn-sell:hover { background: rgba(16, 185, 129, 0.28); }
 
-    .btn-danger {
-      background: rgba(239, 68, 68, 0.16);
-      color: #f87171;
-      border: 1px solid rgba(239, 68, 68, 0.35);
-    }
-    .btn-danger:hover { background: rgba(239, 68, 68, 0.28); }
-
     .btn-ghost {
       background: var(--bg-panel);
       color: var(--text-main);
@@ -160,7 +151,6 @@
     }
     .btn-ghost:hover { background: var(--bg-card-hover); }
 
-    /* Container */
     .container {
       max-width: 1240px;
       margin: 24px auto;
@@ -183,7 +173,6 @@
       font-weight: 500;
     }
 
-    /* Cases Grid */
     .cases-grid {
       display: grid;
       grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
@@ -233,7 +222,6 @@
       color: var(--gold);
     }
 
-    /* All-In Section at Bottom */
     .allin-banner {
       margin-top: 44px;
       background: linear-gradient(135deg, rgba(239, 68, 68, 0.14), rgba(168, 85, 247, 0.14));
@@ -257,7 +245,6 @@
       color: #fca5a5;
     }
 
-    /* Case Opening Modal / Arena */
     .modal-backdrop {
       position: fixed;
       inset: 0;
@@ -305,7 +292,6 @@
       font-weight: 800;
     }
 
-    /* Spinner Track */
     .spinner-wrap {
       position: relative;
       background: #0b101d;
@@ -356,7 +342,6 @@
     .spin-item .sname { font-size: 11px; font-weight: 700; line-height: 1.2; }
     .spin-item .sprice { font-size: 11px; color: var(--green); font-weight: 700; margin-top: 3px; }
 
-    /* Rarity colors */
     .rar-common { border-bottom-color: #64748b !important; }
     .rar-rare { border-bottom-color: #3b82f6 !important; }
     .rar-mythical { border-bottom-color: #a855f7 !important; }
@@ -399,7 +384,6 @@
       color: #fff;
     }
 
-    /* Drop Banner (auto-hides after spin finishes) */
     .drop-banner {
       display: none;
       background: rgba(16, 185, 129, 0.1);
@@ -433,7 +417,6 @@
       font-size: 12px;
     }
 
-    /* Contents grid */
     .items-grid {
       display: grid;
       grid-template-columns: repeat(auto-fill, minmax(175px, 1fr));
@@ -463,7 +446,6 @@
     .skin-meta { font-size: 12px; color: var(--text-muted); display: flex; justify-content: space-between; align-items: center; }
     .skin-price { color: var(--green); font-weight: 800; }
 
-    /* Inventory */
     .inv-toolbar {
       display: flex;
       flex-wrap: wrap;
@@ -477,7 +459,6 @@
       margin-bottom: 16px;
     }
 
-    /* Upgrade Slider Arena */
     .upgrade-box, .contract-box {
       background: var(--bg-card);
       border: 1px solid var(--border);
@@ -558,7 +539,6 @@
       font-weight: 700;
     }
 
-    /* Floating Toast Notification */
     .toast-container {
       position: fixed;
       top: 76px;
@@ -601,10 +581,8 @@
 </head>
 <body>
 
-  <!-- Floating Popups Container -->
   <div class="toast-container" id="toastContainer"></div>
 
-  <!-- Top Navigation -->
   <header class="topbar">
     <div class="brand" onclick="switchTab('cases')">
       <span>CASERR</span>
@@ -627,10 +605,8 @@
     </div>
   </header>
 
-  <!-- Main Content -->
   <main class="container">
 
-    <!-- TAB 1: CASES -->
     <section id="tab-cases">
       <div class="section-title">
         <span>Основные кейсы</span>
@@ -638,7 +614,6 @@
       </div>
       <div class="cases-grid" id="standardCasesGrid"></div>
 
-      <!-- ALL-IN SECTION AT THE VERY BOTTOM -->
       <div class="allin-banner">
         <div class="allin-header">
           <div>
@@ -652,7 +627,6 @@
       </div>
     </section>
 
-    <!-- TAB 2: INVENTORY -->
     <section id="tab-inventory" class="hidden">
       <div class="inv-toolbar">
         <div>
@@ -668,7 +642,6 @@
       <div class="items-grid" id="inventoryGrid"></div>
     </section>
 
-    <!-- TAB 3: UPGRADE -->
     <section id="tab-upgrade" class="hidden">
       <div class="section-title">
         <span>Апгрейд скинов</span>
@@ -695,7 +668,6 @@
           <div style="font-size:13px; color:var(--text-muted);" id="upgradePairInfo">Выберите предмет из инвентаря и цель</div>
         </div>
 
-        <!-- Running Slider -->
         <div class="slider-track-box">
           <div class="slider-win-zone" id="upgradeWinZone" style="width: 0%;"></div>
           <div class="slider-needle" id="upgradeNeedle"></div>
@@ -707,7 +679,6 @@
       </div>
     </section>
 
-    <!-- TAB 4: CONTRACTS -->
     <section id="tab-contract" class="hidden">
       <div class="section-title">
         <span>Контракты обмена</span>
@@ -736,7 +707,6 @@
 
   </main>
 
-  <!-- CASE OPENING MODAL -->
   <div class="modal-backdrop" id="caseModal">
     <div class="modal-box">
       <div class="modal-header">
@@ -749,7 +719,6 @@
 
       <div id="spinnersContainer"></div>
 
-      <!-- Drop Banner (auto-hides after spin finishes!) -->
       <div class="drop-banner" id="dropBanner">
         <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
           <strong>🎁 Выпавший дроп добавлен в инвентарь:</strong>
@@ -785,7 +754,6 @@
     </div>
   </div>
 
-  <!-- GLOBAL TOP-UP MODAL (ABOVE EVERYTHING) -->
   <div class="modal-backdrop" id="topupModal" style="z-index: 900;">
     <div class="modal-box modal-small">
       <div class="modal-header">
@@ -821,11 +789,10 @@
   </div>
 
   <script>
-    // --- DATA & SKINS POOL ---
     const TRASH_SKINS = [
       { id: 'p250_sand', name: 'P250 | Sand Dune', price: 2, rarity: 'common', emoji: '🔫' },
       { id: 'glock_ground', name: 'Glock-18 | Groundwater', price: 4, rarity: 'common', emoji: '🔫' },
-      { id: 'sg_waves', name: 'SG 553 | Waves Perforated', price: 6, rarity: 'common', emoji: ' rifles' === ' rifles' ? '🔫' : '🔫' },
+      { id: 'sg_waves', name: 'SG 553 | Waves Perforated', price: 6, rarity: 'common', emoji: '🔫' },
       { id: 'mac10_indigo', name: 'MAC-10 | Indigo', price: 8, rarity: 'common', emoji: '🔫' },
       { id: 'mp9_sand', name: 'MP9 | Sand Dashed', price: 5, rarity: 'common', emoji: '🔫' },
       { id: 'galil_varicamo', name: 'Galil AR | VariCamo', price: 9, rarity: 'common', emoji: '🔫' },
@@ -838,7 +805,7 @@
     ];
 
     const ALL_AK_SKINS = [
-      { id: 'ak_safari', name: 'AK-47 | Safari Mesh', price: 45, rarity: 'common', emoji: 'KAL' === 'KAL' ? '🔫' : '🔫' },
+      { id: 'ak_safari', name: 'AK-47 | Safari Mesh', price: 45, rarity: 'common', emoji: '🔫' },
       { id: 'ak_slate', name: 'AK-47 | Slate', price: 320, rarity: 'rare', emoji: '🔫' },
       { id: 'ak_redline', name: 'AK-47 | Redline', price: 750, rarity: 'mythical', emoji: '🔫' },
       { id: 'ak_ice_coaled', name: 'AK-47 | Ice Coaled', price: 540, rarity: 'rare', emoji: '🔫' },
@@ -943,7 +910,6 @@
       }
     ];
 
-    // All-In case: >500 RUB drop has very low chance (~1 in 1000), 10+ varied trash skins!
     const ALL_IN_CASES = [
       {
         id: 'all_in_vault',
@@ -952,20 +918,19 @@
         emoji: '🎲',
         desc: 'Попытай удачу! Может именно ты окажешься самым везучим и выбьешь дорогой дроп',
         items: [
-          ...TRASH_SKINS.map(s => ({ ...s, weight: 83.25 })), // 12 trash items * 83.25 = 999
+          ...TRASH_SKINS.map(s => ({ ...s, weight: 83.25 })),
           { ...ALL_AK_SKINS[1], weight: 0.35 },
           { ...DIVERSE_SKINS[4], weight: 0.25 },
           { ...ALL_AK_SKINS[8], weight: 0.20 },
           { ...DIVERSE_SKINS[6], weight: 0.12 },
           { ...DIVERSE_SKINS[7], weight: 0.05 },
-          { ...ALL_SNIPER_SKINS[10], weight: 0.03 } // Total ~1000, >500 RUB total weight ~1.0/1000
+          { ...ALL_SNIPER_SKINS[10], weight: 0.03 }
         ]
       }
     ];
 
     const ALL_CASES = [...STANDARD_CASES, ...ALL_IN_CASES];
 
-    // --- STATE ---
     let state = {
       balance: 1000,
       inventory: [
@@ -986,7 +951,6 @@
     let upgradeAnimFrame = null;
     let upgradeRunning = false;
 
-    // --- TOAST POPUPS ---
     function showToast(message, type = 'info') {
       const container = document.getElementById('toastContainer');
       const el = document.createElement('div');
@@ -1001,7 +965,6 @@
       }, 3400);
     }
 
-    // --- FORMATTERS ---
     function fmtRub(val) {
       return `${Math.round(val).toLocaleString('ru-RU')} ₽`;
     }
@@ -1015,7 +978,6 @@
       return `${String(m).padStart(2, '0')}м ${String(s).padStart(2, '0')}с`;
     }
 
-    // --- UI SYNC ---
     function updateHeader() {
       document.getElementById('balanceDisplay').textContent = fmtRub(state.balance);
       document.getElementById('invCountBadge').textContent = state.inventory.length;
@@ -1060,7 +1022,6 @@
       showToast('Получено +200 ₽! Таймер отката запущен.', 'success');
     }
 
-    // --- TOP-UP MODAL (ABOVE EVERYTHING) ---
     function openTopupModal() {
       updateTimers();
       document.getElementById('topupModal').classList.add('open');
@@ -1091,7 +1052,6 @@
       closeTopupModal();
     }
 
-    // --- NAVIGATION ---
     function switchTab(tabName) {
       document.querySelectorAll('.nav-btn').forEach(btn => {
         btn.classList.toggle('active', btn.dataset.tab === tabName);
@@ -1105,7 +1065,6 @@
       if (tabName === 'contract') renderContractTab();
     }
 
-    // --- CASES RENDER ---
     function renderCases() {
       const stdGrid = document.getElementById('standardCasesGrid');
       const allInGrid = document.getElementById('allInCasesGrid');
@@ -1239,7 +1198,7 @@
       const turbo = document.getElementById('turboSpinCheckbox').checked;
       const duration = turbo ? 750 : 3200;
       const winIndex = 28;
-      const tileWidth = 150; // 140px + 10px margin
+      const tileWidth = 150;
 
       const wonItems = [];
 
@@ -1248,7 +1207,6 @@
         const winner = pickWeightedItem(currentCase.items);
         wonItems.push(winner);
 
-        // Place winner at winIndex
         const tiles = track.children;
         if (tiles[winIndex]) {
           tiles[winIndex].className = `spin-item rar-${winner.rarity}`;
@@ -1270,10 +1228,9 @@
       }
 
       setTimeout(() => {
-        // Add all drops to inventory
         wonItems.forEach((item, idx) => {
           state.inventory.push({
-            uid: `drop_${Date.now()}_${sIdxSafe(idx)}_${Math.random().toString(36).slice(2, 7)}`,
+            uid: `drop_${Date.now()}_${idx}_${Math.random().toString(36).slice(2, 7)}`,
             id: item.id,
             name: item.name,
             price: item.price,
@@ -1286,7 +1243,6 @@
         isSpinning = false;
         document.getElementById('openCaseBtn').disabled = false;
 
-        // Show brief drop banner that automatically disappears so it doesn't linger
         const banner = document.getElementById('dropBanner');
         const list = document.getElementById('dropList');
         list.innerHTML = wonItems.map(w => `
@@ -1304,8 +1260,6 @@
         }, 3200);
       }, duration + 120);
     }
-
-    function sIdxSafe(i) { return i; }
 
     function renderCaseContents() {
       const grid = document.getElementById('caseContentsGrid');
@@ -1329,7 +1283,6 @@
       }).join('');
     }
 
-    // --- INVENTORY ---
     function renderInventory() {
       const grid = document.getElementById('inventoryGrid');
       const sellAllBtn = document.getElementById('sellAllBtn');
@@ -1385,7 +1338,6 @@
       showToast(`Продано предметов (${count} шт.) на сумму ${fmtRub(total)}!`, 'success');
     }
 
-    // --- UPGRADE WITH RUNNING SLIDER ---
     function renderUpgradeTab() {
       const srcSel = document.getElementById('upgradeSourceSelect');
       const tgtSel = document.getElementById('upgradeTargetSelect');
@@ -1423,7 +1375,6 @@
       }
 
       const totalInput = srcItem.price + extra;
-      // Multiplier 0.85x so free upgrades aren't +EV, capped between 5% and 80%
       const rawChance = (totalInput / tgtItem.price) * 85;
       const chance = Math.max(5, Math.min(80, Number(rawChance.toFixed(1))));
       return { chance, srcItem, tgtItem, totalInput };
@@ -1460,7 +1411,6 @@
         return;
       }
 
-      // Deduct balance & source item
       state.balance -= extra;
       const srcIdx = state.inventory.findIndex(i => i.uid === srcItem.uid);
       if (srcIdx !== -1) state.inventory.splice(srcIdx, 1);
@@ -1473,7 +1423,6 @@
       const startTime = performance.now();
       const animDuration = 2200;
 
-      // Pick outcome position (0..100%)
       const isWin = Math.random() * 100 < chance;
       const finalPos = isWin
         ? Math.max(1, Math.random() * Math.max(1, chance - 2))
@@ -1482,8 +1431,6 @@
       function step(now) {
         const elapsed = now - startTime;
         const progress = Math.min(1, elapsed / animDuration);
-        // Fast oscillation slowing down to finalPos
-        const easeOut = 1 - Math.pow(1 - progress, 3);
         const wave = Math.abs(Math.sin(progress * Math.PI * 6.5));
         const currentPos = progress < 0.85
           ? wave * 96
@@ -1515,10 +1462,8 @@
       upgradeAnimFrame = requestAnimationFrame(step);
     }
 
-    // --- CONTRACTS ---
     function renderContractTab() {
       const grid = document.getElementById('contractInventoryGrid');
-      // Prune uids no longer in inventory
       const validUids = new Set(state.inventory.map(i => i.uid));
       contractSelectedUids = new Set([...contractSelectedUids].filter(u => validUids.has(u)));
 
@@ -1595,14 +1540,11 @@
       const totalSum = picked.reduce((s, i) => s + i.price, 0);
       const { minVal, maxVal } = getContractRange(totalSum);
 
-      // Remove consumed items
       state.inventory = state.inventory.filter(i => !contractSelectedUids.has(i.uid));
       contractSelectedUids.clear();
 
-      // Find skins inside [minVal, maxVal]
       let pool = ALL_CATALOG.filter(s => s.price >= minVal && s.price <= maxVal);
       if (pool.length === 0) {
-        // Fallback: nearest skins by price
         pool = [...ALL_CATALOG].sort((a, b) => Math.abs(a.price - totalSum) - Math.abs(b.price - totalSum)).slice(0, 5);
       }
 
@@ -1617,7 +1559,6 @@
       showToast(`Контракт выполнен! Получен ${reward.name} (${fmtRub(reward.price)})`, 'success');
     }
 
-    // --- INIT ---
     renderCases();
     updateHeader();
     updateTimers();
@@ -1625,5 +1566,3 @@
   </script>
 </body>
 </html>
-
-
