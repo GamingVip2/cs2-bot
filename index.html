@@ -134,8 +134,8 @@
     }
     .upgrade-runner {
       position: absolute; top: -2px; bottom: -2px; width: 8px; margin-left: -4px;
-      left: 0%; background: #ff5e3a; border-radius: 4px;
-      box-shadow: 0 0 12px rgba(255, 94, 58, 0.95);
+      left: 0%; background: #ff3b30; border-radius: 4px;
+      box-shadow: 0 0 12px rgba(255, 59, 48, 0.95);
       transition: none;
     }
 
@@ -448,13 +448,13 @@
         <button class="btn btn-sec" type="button" onclick="closeStarsModal()">✕</button>
       </div>
       <div class="p-box">
-        <div class="muted" style="margin-bottom:8px;">Курс: <b>1 звезда = 50 ₽</b> • Оплата через счёт Telegram Stars</div>
+        <div class="muted" style="margin-bottom:8px;">Курс: <b>1 звезда = 50 ₽</b> • Начисление только после оплаты счёта в Telegram</div>
         <label class="muted">Количество звёзд (★):</label>
         <input type="number" id="starsAmountInput" value="10" min="1" max="10000" oninput="recalcStarsPreview()" />
         <label class="muted">Промокод на +% к пополнению:</label>
         <input type="text" id="starsPromoInput" placeholder="Код промокода" maxlength="6" oninput="recalcStarsPreview()" />
         <div class="name" id="starsCalcPreview" style="margin-bottom:10px; color:#7bed9f;">К зачислению: 500 ₽</div>
-        <button class="btn btn-warn" type="button" style="width:100%;" onclick="confirmStarsTopup()">Оплатить звёздами в Telegram</button>
+        <button class="btn btn-warn" id="starsPayBtn" type="button" style="width:100%;" onclick="confirmStarsTopup()">Оплатить звёздами в Telegram</button>
       </div>
     </div>
   </div>
@@ -621,6 +621,13 @@
       }, 3200);
     }
 
+    function syncInventoryDependentUI() {
+      populateUpgradeSelects();
+      updateUpgradePreview();
+      renderContract();
+      renderProfileInventory();
+    }
+
     function renderReferralBox() {
       const linkInput = document.getElementById("profRefLinkInput");
       const statsEl = document.getElementById("profRefStats");
@@ -732,7 +739,8 @@
       const stars = Math.max(0, Number(document.getElementById("starsAmountInput").value || 0));
       const codeInput = document.getElementById("starsPromoInput").value.trim().toUpperCase();
       const promo = state.promo || {};
-      const baseRub = stars * 50;
+      const rate = Number(state.star_rate || 50);
+      const baseRub = stars * rate;
       let pct = 0;
       if (codeInput && promo.code && codeInput === String(promo.code).toUpperCase() && !promo.already_used) {
         pct = Number(promo.bonus_pct || 0);
@@ -745,31 +753,40 @@
     }
 
     async function confirmStarsTopup() {
+      if (isActionBusy) return;
       const stars = Number(document.getElementById("starsAmountInput").value || 0);
       const code = document.getElementById("starsPromoInput").value.trim().toUpperCase();
       if (!stars || stars < 1) {
         return showAutoHideDropPopup("Укажи количество звёзд от 1", []);
       }
+      if (!tg || typeof tg.openInvoice !== "function" || !/^\d+$/.test(UID)) {
+        return showAutoHideDropPopup("Оплата звёздами доступна только через Telegram-аккаунт", []);
+      }
+
+      isActionBusy = true;
+      const payBtn = document.getElementById("starsPayBtn");
+      if (payBtn) payBtn.disabled = true;
+
       try {
-        if (tg && typeof tg.openInvoice === "function" && /^\d+$/.test(UID)) {
-          const invData = await api("/api/stars_invoice_link", { stars, code });
-          closeStarsModal();
-          tg.openInvoice(invData.invoice_link, async (status) => {
-            if (status === "paid") {
+        const invData = await api("/api/stars_invoice_link", { stars, code });
+        closeStarsModal();
+        tg.openInvoice(invData.invoice_link, async (status) => {
+          if (status === "paid") {
+            for (let i = 0; i < 4; i++) {
               await loadState();
-              showAutoHideDropPopup(`Зачислено +${invData.added_rub} ₽ (${stars} ★)`, []);
+              if (Number(state.balance) >= 0) break;
+              await new Promise(r => setTimeout(r, 400));
             }
-          });
-        } else {
-          const res = await api("/api/stars_topup", { stars, code });
-          state.balance = res.balance;
-          state.promo = res.promo;
-          closeStarsModal();
-          renderAll();
-          showAutoHideDropPopup(`Зачислено +${res.added_rub} ₽ (${stars} ★)`, []);
-        }
+            showAutoHideDropPopup(`Оплачено ${stars} ★ — баланс обновлён`, []);
+          } else {
+            showAutoHideDropPopup("Оплата не завершена", []);
+          }
+        });
       } catch (e) {
         showAutoHideDropPopup("Ошибка: " + e.message, []);
+      } finally {
+        isActionBusy = false;
+        if (payBtn) payBtn.disabled = false;
       }
     }
 
@@ -941,6 +958,9 @@
       if (!res.ok) {
         const err = new Error(data.error || "Ошибка запроса");
         if (typeof data.left !== "undefined") err.left = data.left;
+        if (typeof data.code !== "undefined") err.code = data.code;
+        if (Array.isArray(data.inventory)) err.inventory = data.inventory;
+        if (typeof data.balance !== "undefined") err.balance = data.balance;
         throw err;
       }
       return data;
@@ -1122,8 +1142,8 @@
       document.getElementById("upgTgtName").textContent = tgtItem ? `${tgtItem.name} (${fmtRub(tgtItem.price)})` : "Цель";
 
       if (srcItem && tgtItem) {
-        const raw = ((Number(srcItem.price || 0) + extra) / Math.max(1, Number(tgtItem.price || 1))) * 0.85 * 100;
-        const chance = Math.max(5, Math.min(80, Number(raw.toFixed(1))));
+        const raw = ((Number(srcItem.price || 0) + extra) / Math.max(1, Number(tgtItem.price || 1))) * 0.80 * 100;
+        const chance = Math.max(0.5, Math.min(80, Number(raw.toFixed(1))));
         document.getElementById("upgChanceText").textContent = `${chance}%`;
         document.getElementById("upgChanceZone").style.width = `${chance}%`;
       } else {
@@ -1145,8 +1165,8 @@
           sum += Number(it.price || 0);
         }
       });
-      const minOut = sum > 0 ? Math.max(1, Math.round(sum * 0.5)) : 0;
-      const maxOut = sum > 0 ? Math.max(minOut + 1, Math.round(sum * 2.2)) : 0;
+      const minOut = sum > 0 ? Math.max(1, Math.round(sum * 0.35)) : 0;
+      const maxOut = sum > 0 ? Math.max(minOut + 1, Math.round(sum * 1.35)) : 0;
 
       document.getElementById("contractCount").textContent = selectedContractIds.size;
       document.getElementById("contractTotalSum").textContent = fmtRub(sum);
@@ -1308,9 +1328,10 @@
         const data = await api("/api/sell", { item_id: itemId });
         state.balance = data.balance;
         state.inventory = data.inventory;
+        selectedContractIds.delete(String(itemId));
         renderAll();
       } catch (e) {
-        showAutoHideDropPopup("Ошибка: " + e.message, []);
+        await loadState();
       }
     }
 
@@ -1319,6 +1340,7 @@
         const data = await api("/api/sell_all", {});
         state.balance = data.balance;
         state.inventory = data.inventory;
+        selectedContractIds.clear();
         renderAll();
         showAutoHideDropPopup(`Продано на ${fmtRub(data.sold_sum || 0)}`, []);
       } catch (e) {
@@ -1345,13 +1367,13 @@
     function runUpgradeSliderAnimation(finalPosPct, durationMs, onDone) {
       const runner = document.getElementById("upgRunner");
       const startTime = performance.now();
-      const clampedFinal = Math.max(2, Math.min(98, Number(finalPosPct || 50)));
+      const clampedFinal = Math.max(0.5, Math.min(99.5, Number(finalPosPct || 50)));
 
       function step(now) {
         const t = Math.min(1, (now - startTime) / durationMs);
         const oscillations = Math.sin(t * Math.PI * 5) * (1 - t);
         const pos = t < 0.85
-          ? Math.max(2, Math.min(98, 50 + oscillations * 46))
+          ? Math.max(1, Math.min(99, 50 + oscillations * 46))
           : clampedFinal;
         runner.style.left = `${pos}%`;
         if (t < 1) {
@@ -1379,9 +1401,13 @@
 
       try {
         const data = await api("/api/upgrade", { item_id: itemId, target_name: targetName, extra_cash: extraCash });
+        // Сразу убираем использованный предмет из селекта в реальном времени
+        state.inventory = data.inventory || [];
+        state.balance = data.balance;
+        populateUpgradeSelects();
+        updateUpgradePreview();
+
         runUpgradeSliderAnimation(data.roll, 1300, () => {
-          state.balance = data.balance;
-          state.inventory = data.inventory;
           if (data.stats) state.stats = data.stats;
           if (data.live_feed) state.live_feed = data.live_feed;
           renderAll();
@@ -1398,6 +1424,13 @@
       } catch (e) {
         isActionBusy = false;
         document.getElementById("upgradeBtn").disabled = false;
+        if (e.code === "ITEM_NOT_FOUND") {
+          if (Array.isArray(e.inventory)) state.inventory = e.inventory;
+          if (typeof e.balance !== "undefined") state.balance = e.balance;
+          selectedContractIds.delete(String(itemId));
+          syncInventoryDependentUI();
+          return;
+        }
         showAutoHideDropPopup("Ошибка: " + e.message, []);
       }
     }
