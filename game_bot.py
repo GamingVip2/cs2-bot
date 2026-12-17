@@ -1,881 +1,640 @@
-import asyncio
+
 import json
-import logging
 import os
 import random
 import time
-import aiohttp
-from aiohttp import web
-from aiogram import Bot, Dispatcher, Router, F
-from aiogram.types import Message, CallbackQuery, WebAppInfo, InlineKeyboardMarkup, InlineKeyboardButton, LabeledPrice, PreCheckoutQuery
-from aiogram.filters import CommandStart
+from dataclasses import dataclass, field, asdict
+from typing import Dict, List, Optional, Tuple
 
-logging.basicConfig(level=logging.INFO)
-
-BOT_TOKEN = os.getenv("BOT_TOKEN", "").strip()
-PORT = int(os.getenv("PORT", "8080"))
-DB_FILE = "game_db.json"
-CACHE_FILE = "cs2_images_cache.json"
-
-DEFAULT_IMG = "https://community.cloudflare.steamstatic.com/economy/image/-9a81dlWLwJ2UUGcVs_nsVtzdOEdtWwKGZZLQHTxDZ7I56KU0Zwwo4NUX4oFJZEHLbXH5ApeO4YmlhxYQknCRvCo04DEVlxkKgpot7H1far1wsLWYS4_4N27iIGCwvLwOq7cqWdQ-sJ02rDH89ytjFHg_hY5aj73ctOQe1c4Zl6F-wK9w-3rg5Dp7ZvKyiFi7yEl5n_fzRaxnElSLrsx0q6J"
-
-if not BOT_TOKEN:
-    raise RuntimeError("Не задана переменная окружения BOT_TOKEN! Добавь её в переменные окружения хостинга.")
+SAVE_FILE = "caserr_save.json"
+BONUS_AMOUNT = 200
+BONUS_COOLDOWN_SEC = 24 * 60 * 60
+FREE_TOPUP_AMOUNT = 250
+FREE_TOPUP_COOLDOWN_SEC = 20 * 60
 
 
-def get_public_url() -> str:
-    env_url = (os.getenv("PUBLIC_URL") or os.getenv("RENDER_EXTERNAL_URL") or "").strip().rstrip("/")
-    if env_url:
-        return env_url
-    return f"http://127.0.0.1:{PORT}"
+@dataclass
+class Skin:
+    id: str
+    name: str
+    price: int
+    rarity: str
+    weight: float = 1.0
 
 
-def load_json_safe(path: str, default: dict) -> dict:
-    if not os.path.exists(path):
-        return dict(default)
-    try:
-        with open(path, "r", encoding="utf-8") as f:
-            data = json.load(f)
-            return data if isinstance(data, dict) else dict(default)
-    except Exception as e:
-        logging.warning("Ошибка чтения %s: %s", path, e)
-        return dict(default)
+@dataclass
+class InventoryItem:
+    uid: str
+    id: str
+    name: str
+    price: int
+    rarity: str
 
 
-def save_json_atomic(path: str, data: dict) -> None:
-    tmp_path = f"{path}.tmp"
-    with open(tmp_path, "w", encoding="utf-8") as f:
-        json.dump(data, f, ensure_ascii=False, indent=2)
-    os.replace(tmp_path, path)
+@dataclass
+class Case:
+    id: str
+    name: str
+    price: int
+    description: str
+    items: List[Skin]
+    is_all_in: bool = False
 
 
-def normalize_db(raw: dict) -> dict:
-    users = {}
-    if isinstance(raw.get("users"), dict):
-        for k, v in raw["users"].items():
-            if isinstance(v, dict):
-                users[str(k)] = v
-    for k, v in raw.items():
-        if k not in ("users", "_promo", "_live_feed") and isinstance(v, dict):
-            users[str(k)] = v
-    return users
-
-
-RAW_DB = load_json_safe(DB_FILE, {})
-DB = normalize_db(RAW_DB)
-IMAGE_CACHE = {str(k).lower(): v for k, v in load_json_safe(CACHE_FILE, {}).items() if isinstance(v, str) and v.startswith("http")}
-
-
-def get_skin_image(name: str) -> str:
-    if not name:
-        return DEFAULT_IMG
-    img = IMAGE_CACHE.get(name.strip().lower())
-    return img if (isinstance(img, str) and img.startswith("http")) else DEFAULT_IMG
-
-
-def generate_promo_code() -> str:
-    length = random.randint(4, 5)
-    alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
-    return "".join(random.choice(alphabet) for _ in range(length))
-
-
-PROMO_STATE = RAW_DB.get("_promo") if isinstance(RAW_DB.get("_promo"), dict) else {}
-if not PROMO_STATE.get("code") or int(PROMO_STATE.get("expires_at", 0)) <= int(time.time()):
-    PROMO_STATE = {
-        "code": generate_promo_code(),
-        "bonus_pct": 15,
-        "expires_at": int(time.time()) + 600,
-        "used_by": [],
-    }
-
-
-def ensure_promo_active() -> dict:
-    global PROMO_STATE
-    now = int(time.time())
-    if not PROMO_STATE.get("code") or int(PROMO_STATE.get("expires_at", 0)) <= now:
-        PROMO_STATE = {
-            "code": generate_promo_code(),
-            "bonus_pct": random.choice([10, 15, 20, 25, 30]),
-            "expires_at": now + 600,
-            "used_by": [],
-        }
-        persist_all()
-    return PROMO_STATE
-
-
-LIVE_FEED = RAW_DB.get("_live_feed") if isinstance(RAW_DB.get("_live_feed"), list) else []
-
-
-def persist_all() -> None:
-    payload = dict(DB)
-    payload["_promo"] = PROMO_STATE
-    payload["_live_feed"] = LIVE_FEED[:40]
-    save_json_atomic(DB_FILE, payload)
-
-
-MODES_INFO = {
-    "quest": {
-        "title": "🏆 Ежедневный квест",
-        "desc": "Открой 3 кейса сегодня и забери дополнительную награду.",
-    },
-    "all_in": {
-        "title": "🎲 Ва-банк",
-        "desc": "Кейсы all-in от 500 ₽: много мусора за 1–10 ₽ и 3 редких предмета разной стоимости.",
-    },
-    "sandbox": {
-        "title": "🧪 Песочница",
-        "desc": "Тест механик без списания баланса и без добавления в инвентарь.",
-    },
-}
-
-CASES = [
-    {
-        "id": "allin_500",
-        "name": "Ва-банк: Старт 500",
-        "tag": "all_in",
-        "price": 500,
-        "items": [
-            {"name": "P250 | Sand Dune", "rarity": "consumer", "price": 2, "chance": 22},
-            {"name": "MP9 | Sand Dashed", "rarity": "consumer", "price": 4, "chance": 20},
-            {"name": "FAMAS | Colony", "rarity": "consumer", "price": 6, "chance": 18},
-            {"name": "Galil AR | VariCamo", "rarity": "consumer", "price": 9, "chance": 16},
-            {"name": "AWP | Atheris", "rarity": "classified", "price": 650, "chance": 12},
-            {"name": "AK-47 | Inheritance", "rarity": "covert", "price": 1450, "chance": 8},
-            {"name": "Karambit | Doppler", "rarity": "knife", "price": 4200, "chance": 4},
-        ],
-    },
-    {
-        "id": "allin_900",
-        "name": "Ва-банк: Риск 900",
-        "tag": "all_in",
-        "price": 900,
-        "items": [
-            {"name": "P250 | Sand Dune", "rarity": "consumer", "price": 1, "chance": 22},
-            {"name": "Glock-18 | Groundwater", "rarity": "consumer", "price": 3, "chance": 20},
-            {"name": "SG 553 | Waves Perforated", "rarity": "consumer", "price": 7, "chance": 18},
-            {"name": "MAC-10 | Indigo", "rarity": "consumer", "price": 10, "chance": 16},
-            {"name": "M4A1-S | Printstream", "rarity": "covert", "price": 1200, "chance": 12},
-            {"name": "AWP | Asiimov", "rarity": "covert", "price": 2300, "chance": 8},
-            {"name": "Butterfly Knife | Fade", "rarity": "knife", "price": 6800, "chance": 4},
-        ],
-    },
-    {
-        "id": "allin_1500",
-        "name": "Ва-банк: Вынос 1500",
-        "tag": "all_in",
-        "price": 1500,
-        "items": [
-            {"name": "P250 | Sand Dune", "rarity": "consumer", "price": 2, "chance": 21},
-            {"name": "MP9 | Sand Dashed", "rarity": "consumer", "price": 5, "chance": 19},
-            {"name": "FAMAS | Colony", "rarity": "consumer", "price": 8, "chance": 18},
-            {"name": "MAC-10 | Indigo", "rarity": "consumer", "price": 10, "chance": 18},
-            {"name": "AWP | Neo-Noir", "rarity": "classified", "price": 1800, "chance": 11},
-            {"name": "AK-47 | Wild Lotus", "rarity": "covert", "price": 4500, "chance": 8},
-            {"name": "M9 Bayonet | Lore", "rarity": "knife", "price": 9200, "chance": 5},
-        ],
-    },
-    {
-        "id": "allin_3000",
-        "name": "Ва-банк: Бездна 3000",
-        "tag": "all_in",
-        "price": 3000,
-        "items": [
-            {"name": "P250 | Sand Dune", "rarity": "consumer", "price": 1, "chance": 20},
-            {"name": "Glock-18 | Groundwater", "rarity": "consumer", "price": 4, "chance": 20},
-            {"name": "SG 553 | Waves Perforated", "rarity": "consumer", "price": 7, "chance": 18},
-            {"name": "MAC-10 | Indigo", "rarity": "consumer", "price": 10, "chance": 18},
-            {"name": "AWP | Asiimov", "rarity": "covert", "price": 3600, "chance": 11},
-            {"name": "Karambit | Gamma Doppler", "rarity": "knife", "price": 8500, "chance": 8},
-            {"name": "Sport Gloves | Pandora's Box", "rarity": "knife", "price": 15500, "chance": 5},
-        ],
-    },
-    {
-        "id": "standard_ak",
-        "name": "Калашников кейс",
-        "tag": "classic",
-        "price": 600,
-        "items": [
-            {"name": "AK-47 | Slate", "rarity": "restricted", "price": 320, "chance": 36},
-            {"name": "AK-47 | Redline", "rarity": "classified", "price": 750, "chance": 32},
-            {"name": "AK-47 | Inheritance", "rarity": "covert", "price": 1650, "chance": 22},
-            {"name": "AK-47 | Wild Lotus", "rarity": "covert", "price": 4800, "chance": 10},
-        ],
-    },
-    {
-        "id": "standard_awp",
-        "name": "Снайперский кейс",
-        "tag": "classic",
-        "price": 750,
-        "items": [
-            {"name": "AWP | Atheris", "rarity": "classified", "price": 450, "chance": 38},
-            {"name": "AWP | Neo-Noir", "rarity": "classified", "price": 820, "chance": 30},
-            {"name": "AWP | Asiimov", "rarity": "covert", "price": 2100, "chance": 22},
-            {"name": "AWP | Gungnir", "rarity": "covert", "price": 6400, "chance": 10},
-        ],
-    },
-    {
-        "id": "standard_neon",
-        "name": "Неоновый кейс",
-        "tag": "classic",
-        "price": 650,
-        "items": [
-            {"name": "USP-S | Neo-Noir", "rarity": "classified", "price": 380, "chance": 38},
-            {"name": "MP9 | Starlight Protector", "rarity": "classified", "price": 520, "chance": 32},
-            {"name": "M4A1-S | Printstream", "rarity": "covert", "price": 1550, "chance": 21},
-            {"name": "Karambit | Doppler", "rarity": "knife", "price": 4400, "chance": 9},
-        ],
-    },
-    {
-        "id": "standard_knives",
-        "name": "Ножевой вынос",
-        "tag": "classic",
-        "price": 2000,
-        "items": [
-            {"name": "Karambit | Doppler", "rarity": "knife", "price": 4400, "chance": 40},
-            {"name": "M9 Bayonet | Lore", "rarity": "knife", "price": 6200, "chance": 30},
-            {"name": "Butterfly Knife | Fade", "rarity": "knife", "price": 7500, "chance": 20},
-            {"name": "Karambit | Gamma Doppler", "rarity": "knife", "price": 9800, "chance": 10},
-        ],
-    },
+TRASH_SKINS: List[Skin] = [
+    Skin("p250_sand", "P250 | Sand Dune", 2, "Ширпотреб", 83.25),
+    Skin("glock_ground", "Glock-18 | Groundwater", 4, "Ширпотреб", 83.25),
+    Skin("sg_waves", "SG 553 | Waves Perforated", 6, "Ширпотреб", 83.25),
+    Skin("mac10_indigo", "MAC-10 | Indigo", 8, "Ширпотреб", 83.25),
+    Skin("mp9_sand", "MP9 | Sand Dashed", 5, "Ширпотреб", 83.25),
+    Skin("galil_varicamo", "Galil AR | VariCamo", 9, "Ширпотреб", 83.25),
+    Skin("famas_colony", "FAMAS | Colony", 7, "Ширпотреб", 83.25),
+    Skin("nova_walnut", "Nova | Walnut", 6, "Ширпотреб", 83.25),
+    Skin("cz75_tuxedo", "CZ75-Auto | Tuxedo", 11, "Ширпотреб", 83.25),
+    Skin("ump_indigo", "UMP-45 | Indigo", 8, "Ширпотреб", 83.25),
+    Skin("dual_briar", "Dual Berettas | Briar", 5, "Ширпотреб", 83.25),
+    Skin("sawed_forest", "Sawed-Off | Forest DDPAT", 7, "Ширпотреб", 83.25),
 ]
 
-UPGRADE_POOL = [
-    {"name": "P250 | Sand Dune", "rarity": "consumer", "price": 2},
-    {"name": "MP9 | Sand Dashed", "rarity": "consumer", "price": 5},
-    {"name": "MAC-10 | Indigo", "rarity": "consumer", "price": 10},
-    {"name": "AK-47 | Slate", "rarity": "restricted", "price": 320},
-    {"name": "USP-S | Neo-Noir", "rarity": "classified", "price": 380},
-    {"name": "AWP | Atheris", "rarity": "classified", "price": 450},
-    {"name": "MP9 | Starlight Protector", "rarity": "classified", "price": 520},
-    {"name": "AK-47 | Redline", "rarity": "classified", "price": 750},
-    {"name": "AWP | Neo-Noir", "rarity": "classified", "price": 820},
-    {"name": "M4A1-S | Printstream", "rarity": "covert", "price": 1550},
-    {"name": "AK-47 | Inheritance", "rarity": "covert", "price": 1650},
-    {"name": "AWP | Asiimov", "rarity": "covert", "price": 2100},
-    {"name": "Karambit | Doppler", "rarity": "knife", "price": 4400},
-    {"name": "AK-47 | Wild Lotus", "rarity": "covert", "price": 4800},
-    {"name": "M9 Bayonet | Lore", "rarity": "knife", "price": 6200},
-    {"name": "AWP | Gungnir", "rarity": "covert", "price": 6400},
-    {"name": "Butterfly Knife | Fade", "rarity": "knife", "price": 7500},
-    {"name": "Karambit | Gamma Doppler", "rarity": "knife", "price": 9800},
-    {"name": "Sport Gloves | Pandora's Box", "rarity": "knife", "price": 15500},
+ALL_AK_SKINS: List[Skin] = [
+    Skin("ak_safari", "AK-47 | Safari Mesh", 45, "Ширпотреб", 34.0),
+    Skin("ak_slate", "AK-47 | Slate", 320, "Армейское", 28.0),
+    Skin("ak_ice_coaled", "AK-47 | Ice Coaled", 540, "Армейское", 22.0),
+    Skin("ak_phantom", "AK-47 | Phantom Disruptor", 680, "Запрещённое", 18.0),
+    Skin("ak_redline", "AK-47 | Redline", 750, "Запрещённое", 15.0),
+    Skin("ak_asiimov", "AK-47 | Asiimov", 1450, "Засекреченное", 9.0),
+    Skin("ak_neon_rider", "AK-47 | Neon Rider", 1890, "Засекреченное", 7.0),
+    Skin("ak_bloodsport", "AK-47 | Bloodsport", 2400, "Тайное", 4.5),
+    Skin("ak_vulcan", "AK-47 | Vulcan", 3100, "Тайное", 3.5),
+    Skin("ak_inheritance", "AK-47 | Inheritance", 3900, "Тайное", 2.5),
+    Skin("ak_wild_lotus", "AK-47 | Wild Lotus", 14500, "Редкое", 1.2),
+]
+
+ALL_SNIPER_SKINS: List[Skin] = [
+    Skin("scar_grotto", "SCAR-20 | Grotto", 40, "Ширпотреб", 32.0),
+    Skin("ssg_abyss", "SSG 08 | Abyss", 55, "Ширпотреб", 29.0),
+    Skin("g3sg1_flux", "G3SG1 | Flux", 180, "Армейское", 24.0),
+    Skin("awp_mortis", "AWP | Mortis", 490, "Армейское", 19.0),
+    Skin("ssg_dragonfire", "SSG 08 | Dragonfire", 620, "Запрещённое", 15.0),
+    Skin("ssg_bloodshot", "SSG 08 | Bloodshot", 790, "Запрещённое", 12.0),
+    Skin("awp_neo_noir", "AWP | Neo-Noir", 1150, "Засекреченное", 8.0),
+    Skin("awp_hyper_beast", "AWP | Hyper Beast", 1650, "Засекреченное", 6.0),
+    Skin("awp_containment", "AWP | Containment Breach", 2950, "Тайное", 3.5),
+    Skin("awp_asiimov", "AWP | Asiimov", 3600, "Тайное", 2.8),
+    Skin("awp_gungnir", "AWP | Gungnir", 17200, "Редкое", 0.9),
+    Skin("awp_dragon_lore", "AWP | Dragon Lore", 18500, "Редкое", 0.8),
+]
+
+DIVERSE_SKINS: List[Skin] = [
+    Skin("usp_cortex", "USP-S | Cortex", 190, "Армейское", 8.0),
+    Skin("m4a1_decimator", "M4A1-S | Decimator", 420, "Армейское", 7.0),
+    Skin("deagle_code_red", "Desert Eagle | Code Red", 980, "Засекреченное", 4.5),
+    Skin("m4a4_temukau", "M4A4 | Temukau", 1380, "Засекреченное", 3.5),
+    Skin("usp_kill_confirmed", "USP-S | Kill Confirmed", 2250, "Тайное", 2.5),
+    Skin("m4a1_printstream", "M4A1-S | Printstream", 4200, "Тайное", 1.5),
+    Skin("knife_karambit", "Karambit | Gamma Doppler", 9500, "Редкое", 0.6),
+    Skin("knife_butterfly", "Butterfly Knife | Fade", 13800, "Редкое", 0.45),
+    Skin("gloves_pandora", "Sport Gloves | Pandora's Box", 15500, "Редкое", 0.35),
+]
+
+ALL_CATALOG: List[Skin] = [
+    *TRASH_SKINS,
+    *ALL_AK_SKINS,
+    *ALL_SNIPER_SKINS,
+    *DIVERSE_SKINS,
+]
+
+CASES: List[Case] = [
+    Case(
+        id="ak_case",
+        name="Калашников кейс",
+        price=600,
+        description="Все калаши из CS: от Safari Mesh до Wild Lotus",
+        items=ALL_AK_SKINS,
+    ),
+    Case(
+        id="sniper_case",
+        name="Снайперский кейс",
+        price=750,
+        description="Все снайперские винтовки CS: AWP, SSG 08, SCAR-20, G3SG1",
+        items=ALL_SNIPER_SKINS,
+    ),
+    Case(
+        id="street_mix",
+        name="Уличный микс",
+        price=250,
+        description="Разнообразный дроп: пистолеты, винтовки, мусор и редкие шансы",
+        items=[
+            Skin(s.id, s.name, s.price, s.rarity, 8.5) for s in TRASH_SKINS[:10]
+        ] + [
+            Skin("usp_cortex", "USP-S | Cortex", 190, "Армейское", 6.0),
+            Skin("m4a1_decimator", "M4A1-S | Decimator", 420, "Армейское", 6.0),
+            Skin("deagle_code_red", "Desert Eagle | Code Red", 980, "Засекреченное", 3.5),
+            Skin("usp_kill_confirmed", "USP-S | Kill Confirmed", 2250, "Тайное", 2.0),
+            Skin("knife_karambit", "Karambit | Gamma Doppler", 9500, "Редкое", 0.5),
+        ],
+    ),
+    Case(
+        id="elite_arsenal",
+        name="Элитный арсенал",
+        price=1200,
+        description="Насыщенный пул скинов с шансом на топовые M4, USP и ножи",
+        items=[
+            Skin(s.id, s.name, s.price, s.rarity, 5.0) for s in TRASH_SKINS[:10]
+        ] + [
+            Skin("m4a1_decimator", "M4A1-S | Decimator", 420, "Армейское", 14.0),
+            Skin("deagle_code_red", "Desert Eagle | Code Red", 980, "Засекреченное", 12.0),
+            Skin("m4a4_temukau", "M4A4 | Temukau", 1380, "Засекреченное", 10.0),
+            Skin("usp_kill_confirmed", "USP-S | Kill Confirmed", 2250, "Тайное", 7.0),
+            Skin("m4a1_printstream", "M4A1-S | Printstream", 4200, "Тайное", 5.0),
+            Skin("knife_karambit", "Karambit | Gamma Doppler", 9500, "Редкое", 2.2),
+            Skin("knife_butterfly", "Butterfly Knife | Fade", 13800, "Редкое", 1.8),
+            Skin("gloves_pandora", "Sport Gloves | Pandora's Box", 15500, "Редкое", 1.5),
+        ],
+    ),
+    Case(
+        id="all_in",
+        name="Ва-банк",
+        price=500,
+        description="Попытай удачу! Может именно ты окажешься самым везучим и выбьешь дорогой дроп",
+        items=TRASH_SKINS + [
+            Skin("ak_slate", "AK-47 | Slate", 320, "Армейское", 0.35),
+            Skin("usp_kill_confirmed", "USP-S | Kill Confirmed", 2250, "Тайное", 0.25),
+            Skin("ak_vulcan", "AK-47 | Vulcan", 3100, "Тайное", 0.20),
+            Skin("knife_karambit", "Karambit | Gamma Doppler", 9500, "Редкое", 0.12),
+            Skin("gloves_pandora", "Sport Gloves | Pandora's Box", 15500, "Редкое", 0.05),
+            Skin("awp_dragon_lore", "AWP | Dragon Lore", 18500, "Редкое", 0.03),
+        ],
+        is_all_in=True,
+    ),
 ]
 
 
-def push_real_live_drop(player_label: str, name: str, rarity: str, price: float, case_id: str, case_name: str) -> None:
-    LIVE_FEED.insert(0, {
-        "id": f"real_{int(time.time() * 1000)}_{random.randint(100, 999)}",
-        "player": player_label,
-        "name": name,
-        "rarity": rarity,
-        "price": round(float(price), 2),
-        "image": get_skin_image(name),
-        "case_id": case_id,
-        "case_name": case_name,
-        "ts": int(time.time()),
-    })
-    del LIVE_FEED[40:]
+def format_duration(seconds: float) -> str:
+    sec = max(0, int(seconds))
+    h = sec // 3600
+    m = (sec % 3600) // 60
+    s = sec % 60
+    if h > 0:
+        return f"{h}ч {m:02d}м {s:02d}с"
+    return f"{m:02d}м {s:02d}с"
 
 
-def get_user(uid, tg_username: str = "") -> dict:
-    key = str(uid)
-    clean_nick = tg_username.lstrip("@").strip()[:32] if tg_username else ""
-    if key not in DB:
-        DB[key] = {
-            "nickname": clean_nick or (f"User_{key[-4:]}" if len(key) >= 4 else f"User_{key}"),
-            "balance": 1000.0,
-            "inventory": [],
-            "last_bonus": 0,
-            "quest_opens": 0,
-            "quest_claimed": False,
-            "trade_url": "",
-            "email": "",
-            "stats": {
-                "opened_cases": 0,
-                "upgrades_count": 0,
-                "contracts_count": 0,
-                "best_drop": None,
-            },
+class CaserrGame:
+    def __init__(self):
+        self.balance: int = 1000
+        self.inventory: List[InventoryItem] = [
+            InventoryItem("init_1", TRASH_SKINS[0].id, TRASH_SKINS[0].name, TRASH_SKINS[0].price, TRASH_SKINS[0].rarity),
+            InventoryItem("init_2", TRASH_SKINS[1].id, TRASH_SKINS[1].name, TRASH_SKINS[1].price, TRASH_SKINS[1].rarity),
+            InventoryItem("init_3", TRASH_SKINS[2].id, TRASH_SKINS[2].name, TRASH_SKINS[2].price, TRASH_SKINS[2].rarity),
+            InventoryItem("init_4", ALL_AK_SKINS[1].id, ALL_AK_SKINS[1].name, ALL_AK_SKINS[1].price, ALL_AK_SKINS[1].rarity),
+        ]
+        self.last_bonus_at: float = 0.0
+        self.last_free_topup_at: float = 0.0
+        self._counter: int = 0
+        self.load_game()
+
+    def _next_uid(self, prefix: str) -> str:
+        self._counter += 1
+        return f"{prefix}_{int(time.time() * 1000)}_{self._counter}_{random.randint(100, 999)}"
+
+    def save_game(self) -> None:
+        payload = {
+            "balance": self.balance,
+            "inventory": [asdict(item) for item in self.inventory],
+            "last_bonus_at": self.last_bonus_at,
+            "last_free_topup_at": self.last_free_topup_at,
         }
-        persist_all()
-    u = DB[key]
-    if clean_nick:
-        u["nickname"] = clean_nick
-    u.setdefault("nickname", f"User_{key[-4:]}" if len(key) >= 4 else f"User_{key}")
-    u.setdefault("balance", 1000.0)
-    u.setdefault("inventory", [])
-    u.setdefault("last_bonus", 0)
-    u.setdefault("quest_opens", 0)
-    u.setdefault("quest_claimed", False)
-    u.setdefault("trade_url", "")
-    u.setdefault("email", "")
-    st = u.setdefault("stats", {})
-    st.setdefault("opened_cases", 0)
-    st.setdefault("upgrades_count", 0)
-    st.setdefault("contracts_count", 0)
-    st.setdefault("best_drop", None)
-    return u
+        with open(SAVE_FILE, "w", encoding="utf-8") as f:
+            json.dump(payload, f, ensure_ascii=False, indent=2)
 
+    def load_game(self) -> None:
+        if not os.path.exists(SAVE_FILE):
+            return
+        try:
+            with open(SAVE_FILE, "r", encoding="utf-8") as f:
+                data = json.load(f)
+            self.balance = int(data.get("balance", 1000))
+            self.inventory = [InventoryItem(**raw) for raw in data.get("inventory", [])]
+            self.last_bonus_at = float(data.get("last_bonus_at", 0.0))
+            self.last_free_topup_at = float(data.get("last_free_topup_at", 0.0))
+        except Exception:
+            pass
 
-def register_best_drop(user: dict, item: dict, source_label: str) -> None:
-    st = user["stats"]
-    current_best = st.get("best_drop")
-    price = float(item.get("price", 0))
-    if not current_best or price >= float(current_best.get("price", 0)):
-        st["best_drop"] = {
-            "name": item.get("name"),
-            "rarity": item.get("rarity"),
-            "price": round(price, 2),
-            "image": get_skin_image(item.get("name", "")),
-            "source": source_label,
+    def claim_bonus(self) -> Tuple[bool, str]:
+        now = time.time()
+        elapsed = now - self.last_bonus_at
+        if elapsed < BONUS_COOLDOWN_SEC:
+            rem = BONUS_COOLDOWN_SEC - elapsed
+            return False, f"[ВСПЛЫВАЮЩЕЕ ОКНО] Бонус недоступен! Таймер до следующего получения: {format_duration(rem)}"
+        self.last_bonus_at = now
+        self.balance += BONUS_AMOUNT
+        self.save_game()
+        rem = BONUS_COOLDOWN_SEC
+        return True, f"[ВСПЛЫВАЮЩЕЕ ОКНО] Начислено +{BONUS_AMOUNT} ₽! Следующий бонус через: {format_duration(rem)}"
+
+    def topup_free(self) -> Tuple[bool, str]:
+        now = time.time()
+        elapsed = now - self.last_free_topup_at
+        if elapsed < FREE_TOPUP_COOLDOWN_SEC:
+            rem = FREE_TOPUP_COOLDOWN_SEC - elapsed
+            return False, f"[ПОВЕРХ ВСЕХ ОКОН] Бесплатное пополнение доступно раз в 20 минут. Осталось: {format_duration(rem)}"
+        self.last_free_topup_at = now
+        self.balance += FREE_TOPUP_AMOUNT
+        self.save_game()
+        return True, f"[ПОВЕРХ ВСЕХ ОКОН] Баланс пополнен на +{FREE_TOPUP_AMOUNT} ₽ без доната!"
+
+    def topup_stars(self, stars: int) -> Tuple[bool, str]:
+        packages: Dict[int, int] = {
+            50: 500,
+            100: 1200,
+            250: 3200,
+            500: 7000,
         }
+        if stars not in packages:
+            return False, "Неверный пакет звёзд (доступно: 50, 100, 250, 500)."
+        rub = packages[stars]
+        self.balance += rub
+        self.save_game()
+        return True, f"[ПОВЕРХ ВСЕХ ОКОН] Оплачено {stars} звёзд — начислено +{rub} ₽!"
 
+    @staticmethod
+    def pick_weighted(items: List[Skin]) -> Skin:
+        total_weight = sum(item.weight for item in items)
+        roll = random.uniform(0, total_weight)
+        upto = 0.0
+        for item in items:
+            upto += item.weight
+            if roll <= upto:
+                return item
+        return items[-1]
 
-def get_enriched_cases() -> list:
-    result = []
-    for case in CASES:
-        items = []
-        for it in case["items"]:
-            item_copy = dict(it)
-            item_copy["image"] = get_skin_image(it["name"])
-            items.append(item_copy)
-        result.append({**case, "items": items})
-    return result
+    def open_case(self, case: Case, count: int = 1, turbo: bool = False) -> Tuple[bool, str, List[InventoryItem]]:
+        if count < 1 or count > 10:
+            return False, "Количество открытий должно быть от 1 до 10.", []
+        total_cost = case.price * count
+        if self.balance < total_cost:
+            return False, f"Недостаточно средств! Нужно {total_cost} ₽, на балансе {self.balance} ₽.", []
 
+        self.balance -= total_cost
+        dropped: List[InventoryItem] = []
 
-def get_enriched_upgrade_pool() -> list:
-    return [{**it, "image": get_skin_image(it["name"])} for it in UPGRADE_POOL]
+        delay = 0.04 if turbo else 0.14
+        for idx in range(1, count + 1):
+            won_skin = self.pick_weighted(case.items)
+            inv_item = InventoryItem(
+                uid=self._next_uid("drop"),
+                id=won_skin.id,
+                name=won_skin.name,
+                price=won_skin.price,
+                rarity=won_skin.rarity,
+            )
+            self.inventory.append(inv_item)
+            dropped.append(inv_item)
+            if not turbo:
+                print(f"  Крутка {idx}/{count}: ... [{won_skin.name} — {won_skin.price} ₽]")
+                time.sleep(delay)
 
+        self.save_game()
+        msg = f"Анимация завершена! Выпало {len(dropped)} шт. — дроп сложен в инвентарь."
+        return True, msg, dropped
 
-async def background_fetch_images() -> None:
-    url = "https://raw.githubusercontent.com/ByMykel/CSGO-API/main/public/api/en/skins.json"
-    try:
-        async with aiohttp.ClientSession() as session:
-            async with session.get(url, timeout=20) as resp:
-                if resp.status != 200:
-                    return
-                skins = await resp.json(content_type=None)
-        updated = 0
-        for s in skins:
-            name = (s.get("name") or "").strip().lower()
-            img = s.get("image")
-            if name and isinstance(img, str) and img.startswith("http") and name not in IMAGE_CACHE:
-                IMAGE_CACHE[name] = img
-                updated += 1
-        if updated:
-            save_json_atomic(CACHE_FILE, IMAGE_CACHE)
-            for entry in LIVE_FEED:
-                entry["image"] = get_skin_image(entry.get("name", ""))
-            persist_all()
-            logging.info("Добавлено картинок в кэш: %s", updated)
-    except Exception as e:
-        logging.warning("Не удалось обновить кэш картинок: %s", e)
+    def sell_item_by_index(self, index_1_based: int) -> Tuple[bool, str]:
+        idx = index_1_based - 1
+        if idx < 0 or idx >= len(self.inventory):
+            return False, "Предмет с таким номером не найден."
+        item = self.inventory.pop(idx)
+        self.balance += item.price
+        self.save_game()
+        return True, f"Продан {item.name} за {item.price} ₽."
 
+    def sell_all(self) -> Tuple[bool, str]:
+        if not self.inventory:
+            return False, "Инвентарь пуст, продавать нечего."
+        total = sum(item.price for item in self.inventory)
+        count = len(self.inventory)
+        self.inventory.clear()
+        self.balance += total
+        self.save_game()
+        return True, f"Продано предметов ({count} шт.) на общую сумму {total} ₽!"
 
-def pick_weighted(items: list) -> dict:
-    total = sum(max(0.0, float(i.get("chance", 1))) for i in items)
-    r = random.uniform(0, total or 1)
-    upto = 0.0
-    for item in items:
-        upto += max(0.0, float(item.get("chance", 1)))
-        if upto >= r:
-            return item
-    return items[-1]
+    def calc_upgrade_chance(self, item: InventoryItem, target: Skin, extra_rub: int = 0) -> float:
+        if target.price <= 0:
+            return 0.0
+        total_in = item.price + max(0, extra_rub)
+        raw = (total_in / target.price) * 85.0
+        return round(max(5.0, min(80.0, raw)), 1)
 
+    def run_upgrade_slider(self, inv_index_1_based: int, target_id: str, extra_rub: int = 0) -> Tuple[bool, str]:
+        idx = inv_index_1_based - 1
+        if idx < 0 or idx >= len(self.inventory):
+            return False, "Ошибка: предмет для апгрейда не найден в инвентаре."
+        target = next((s for s in ALL_CATALOG if s.id == target_id), None)
+        if not target:
+            return False, "Ошибка: целевой предмет не найден."
+        if extra_rub < 0 or self.balance < extra_rub:
+            return False, "Недостаточно баланса для доплаты."
 
-def make_item_instance(name: str, rarity: str, price: float, source_case_id: str = "", source_case_name: str = "", salt: int = 0) -> dict:
-    return {
-        "id": f"{int(time.time() * 1000)}_{salt}_{random.randint(100, 999)}",
-        "name": name,
-        "rarity": rarity,
-        "price": round(float(price), 2),
-        "image": get_skin_image(name),
-        "case_id": source_case_id,
-        "case_name": source_case_name,
-    }
+        source_item = self.inventory[idx]
+        chance = self.calc_upgrade_chance(source_item, target, extra_rub)
 
+        self.balance -= extra_rub
+        self.inventory.pop(idx)
 
-async def handle_index(request: web.Request) -> web.Response:
-    if os.path.exists("index.html"):
-        return web.FileResponse("index.html")
-    return web.Response(text="index.html not found", status=404)
+        # Running slider simulation (0..100%)
+        win_zone_end = chance
+        roll_pos = round(random.uniform(0.0, 100.0), 1)
+        print("
+--- Анимация ползунка апгрейда ---")
+        bar_len = 30
+        for step in range(8):
+            pos_preview = int(((step + 1) / 8) * roll_pos)
+            cursor_idx = min(bar_len - 1, int((pos_preview / 100.0) * bar_len))
+            bar = ["."] * bar_len
+            win_cols = max(1, int((win_zone_end / 100.0) * bar_len))
+            for c in range(win_cols):
+                bar[c] = "#"
+            bar[cursor_idx] = "|"
+            print(f"Ползунок [{"".join(bar)}] {pos_preview}% (зона успеха: 0-{chance}%)")
+            time.sleep(0.09)
 
+        success = roll_pos <= chance
+        if success:
+            upgraded = InventoryItem(
+                uid=self._next_uid("upg"),
+                id=target.id,
+                name=target.name,
+                price=target.price,
+                rarity=target.rarity,
+            )
+            self.inventory.append(upgraded)
+            self.save_game()
+            return True, f"Ползунок остановился на {roll_pos}% (в зоне 0-{chance}%)! Успех: получен {target.name} ({target.price} ₽)."
 
-async def handle_state(request: web.Request) -> web.Response:
-    uid = request.query.get("uid", "guest")
-    tg_nick = request.query.get("username", "")
-    user = get_user(uid, tg_nick)
-    promo = ensure_promo_active()
-    return web.json_response({
-        "uid": str(uid),
-        "nickname": user["nickname"],
-        "balance": round(float(user["balance"]), 2),
-        "inventory": user["inventory"],
-        "last_bonus": user["last_bonus"],
-        "quest_opens": user["quest_opens"],
-        "quest_claimed": user["quest_claimed"],
-        "trade_url": user["trade_url"],
-        "email": user["email"],
-        "stats": user["stats"],
-        "cases": get_enriched_cases(),
-        "upgrade_pool": get_enriched_upgrade_pool(),
-        "modes": MODES_INFO,
-        "star_rate": 50,
-        "promo": {
-            "code": promo["code"],
-            "bonus_pct": promo["bonus_pct"],
-            "expires_at": promo["expires_at"],
-            "already_used": str(uid) in promo.get("used_by", []),
-        },
-        "live_feed": LIVE_FEED[:25],
-    })
+        self.save_game()
+        return False, f"Ползунок остановился на {roll_pos}% (мимо зоны 0-{chance}%). Апгрейд не удался."
 
+    @staticmethod
+    def get_contract_range(total_sum: int) -> Tuple[int, int]:
+        min_val = max(1, round(total_sum * 0.45))
+        max_val = max(min_val + 10, round(total_sum * 2.15))
+        return min_val, max_val
 
-async def handle_live_feed(request: web.Request) -> web.Response:
-    return web.json_response({"live_feed": LIVE_FEED[:25]})
+    def execute_contract(self, indices_1_based: List[int]) -> Tuple[bool, str]:
+        unique_indices = sorted(set(indices_1_based))
+        if len(unique_indices) < 3 or len(unique_indices) > 10:
+            return False, "Для контракта нужно выбрать от 3 до 10 уникальных предметов."
 
+        for i in unique_indices:
+            if i < 1 or i > len(self.inventory):
+                return False, f"Неверный номер предмета: {i}."
 
-async def handle_promo_check(request: web.Request) -> web.Response:
-    data = await request.json()
-    uid = str(data.get("uid", "guest"))
-    code_input = str(data.get("code") or "").strip().upper()
-    promo = ensure_promo_active()
+        picked = [self.inventory[i - 1] for i in unique_indices]
+        total_sum = sum(item.price for item in picked)
+        min_val, max_val = self.get_contract_range(total_sum)
 
-    if not code_input:
-        return web.json_response({"error": "Введи промокод"}, status=400)
-    if code_input != str(promo["code"]).upper():
-        return web.json_response({"error": "Неверный или просроченный промокод"}, status=400)
-    if uid in promo.get("used_by", []):
-        return web.json_response({"error": "Ты уже использовал этот промокод"}, status=400)
+        # Remove selected items in reverse index order
+        for i in sorted(unique_indices, reverse=True):
+            self.inventory.pop(i - 1)
 
-    return web.json_response({
-        "ok": True,
-        "code": promo["code"],
-        "bonus_pct": int(promo.get("bonus_pct", 15)),
-    })
+        pool = [s for s in ALL_CATALOG if min_val <= s.price <= max_val]
+        if not pool:
+            pool = sorted(ALL_CATALOG, key=lambda s: abs(s.price - total_sum))[:5]
 
-
-async def handle_stars_topup(request: web.Request) -> web.Response:
-    data = await request.json()
-    uid = str(data.get("uid", "guest"))
-    tg_nick = str(data.get("username") or "")
-    code_input = str(data.get("code") or "").strip().upper()
-    try:
-        stars = int(data.get("stars", 0))
-    except (TypeError, ValueError):
-        stars = 0
-
-    if stars <= 0 or stars > 10000:
-        return web.json_response({"error": "Укажи количество звёзд от 1 до 10000"}, status=400)
-
-    user = get_user(uid, tg_nick)
-    promo = ensure_promo_active()
-    base_rub = float(stars * 50)
-    bonus_pct = 0
-
-    if code_input:
-        if code_input != str(promo["code"]).upper():
-            return web.json_response({"error": "Неверный или просроченный промокод"}, status=400)
-        if uid in promo.get("used_by", []):
-            return web.json_response({"error": "Этот промокод уже активирован"}, status=400)
-        bonus_pct = int(promo.get("bonus_pct", 15))
-        promo.setdefault("used_by", []).append(uid)
-
-    added_rub = round(base_rub * (1.0 + bonus_pct / 100.0), 2)
-    user["balance"] = round(float(user["balance"]) + added_rub, 2)
-    persist_all()
-
-    return web.json_response({
-        "ok": True,
-        "stars": stars,
-        "base_rub": base_rub,
-        "bonus_pct": bonus_pct,
-        "added_rub": added_rub,
-        "balance": user["balance"],
-        "promo": {
-            "code": promo["code"],
-            "bonus_pct": promo["bonus_pct"],
-            "expires_at": promo["expires_at"],
-            "already_used": uid in promo.get("used_by", []),
-        },
-    })
-
-
-async def handle_profile(request: web.Request) -> web.Response:
-    data = await request.json()
-    uid = str(data.get("uid", "guest"))
-    tg_nick = str(data.get("username") or "")
-    user = get_user(uid, tg_nick)
-    if "trade_url" in data:
-        user["trade_url"] = str(data.get("trade_url") or "").strip()[:240]
-    if "email" in data:
-        user["email"] = str(data.get("email") or "").strip()[:120]
-    persist_all()
-    return web.json_response({
-        "ok": True,
-        "nickname": user["nickname"],
-        "trade_url": user["trade_url"],
-        "email": user["email"],
-        "stats": user["stats"],
-    })
-
-
-async def handle_open(request: web.Request) -> web.Response:
-    data = await request.json()
-    uid = str(data.get("uid", "guest"))
-    tg_nick = str(data.get("username") or "")
-    case_id = data.get("case_id")
-    mode = str(data.get("mode") or "default").strip().lower()
-    is_sandbox = mode == "sandbox"
-
-    try:
-        count = int(data.get("count", 1))
-    except (TypeError, ValueError):
-        count = 1
-    count = max(1, min(10, count))
-
-    user = get_user(uid, tg_nick)
-    case = next((c for c in CASES if c["id"] == case_id), None)
-    if not case:
-        return web.json_response({"error": "Кейс не найден"}, status=400)
-
-    total_cost = 0.0 if is_sandbox else round(float(case["price"]) * count, 2)
-    if not is_sandbox and float(user["balance"]) < total_cost:
-        return web.json_response({"error": f"Недостаточно средств (нужно {total_cost:.0f} ₽)"}, status=400)
-
-    if not is_sandbox:
-        user["balance"] = round(float(user["balance"]) - total_cost, 2)
-        user["stats"]["opened_cases"] = int(user["stats"].get("opened_cases", 0)) + count
-        user["quest_opens"] = int(user.get("quest_opens", 0)) + count
-        if user["quest_opens"] >= 3 and not user.get("quest_claimed"):
-            user["quest_claimed"] = True
-            user["balance"] = round(float(user["balance"]) + 350.0, 2)
-
-    drops = []
-    roulettes = []
-    for idx in range(count):
-        won = pick_weighted(case["items"])
-        drop = make_item_instance(
-            won["name"],
-            won["rarity"],
-            won["price"],
-            source_case_id=case["id"],
-            source_case_name=case["name"],
-            salt=idx,
+        reward = random.choice(pool)
+        new_item = InventoryItem(
+            uid=self._next_uid("ctr"),
+            id=reward.id,
+            name=reward.name,
+            price=reward.price,
+            rarity=reward.rarity,
         )
-        drops.append(drop)
-        if not is_sandbox:
-            user["inventory"].append(drop)
-            register_best_drop(user, drop, case["name"])
-            push_real_live_drop(user["nickname"], drop["name"], drop["rarity"], drop["price"], case["id"], case["name"])
-
-        reel = []
-        for _ in range(30):
-            it = pick_weighted(case["items"])
-            reel.append({
-                "name": it["name"],
-                "rarity": it["rarity"],
-                "price": it["price"],
-                "image": get_skin_image(it["name"]),
-            })
-        reel[24] = dict(drop)
-        roulettes.append(reel)
-
-    if not is_sandbox:
-        persist_all()
-
-    return web.json_response({
-        "balance": user["balance"],
-        "drop": drops[0],
-        "drops": drops,
-        "roulette": roulettes[0],
-        "roulettes": roulettes,
-        "inventory": user["inventory"],
-        "stats": user["stats"],
-        "quest_opens": user["quest_opens"],
-        "quest_claimed": user["quest_claimed"],
-        "live_feed": LIVE_FEED[:25],
-        "sandbox": is_sandbox,
-        "count": count,
-        "total_cost": total_cost,
-    })
-
-
-async def handle_upgrade(request: web.Request) -> web.Response:
-    data = await request.json()
-    uid = str(data.get("uid", "guest"))
-    tg_nick = str(data.get("username") or "")
-    item_id = data.get("item_id")
-    target_name = data.get("target_name")
-    extra_cash = max(0.0, float(data.get("extra_cash", 0) or 0))
-
-    user = get_user(uid, tg_nick)
-    idx = next((i for i, it in enumerate(user["inventory"]) if it.get("id") == item_id), None)
-    if idx is None:
-        return web.json_response({"error": "Предмет для апгрейда не найден"}, status=404)
-
-    target = next((t for t in UPGRADE_POOL if t["name"] == target_name), None)
-    if not target:
-        return web.json_response({"error": "Целевой предмет не найден"}, status=400)
-
-    if user["balance"] < extra_cash:
-        return web.json_response({"error": "Недостаточно баланса для доплаты"}, status=400)
-
-    source_item = user["inventory"].pop(idx)
-    user["balance"] = round(float(user["balance"]) - extra_cash, 2)
-    user["stats"]["upgrades_count"] = int(user["stats"].get("upgrades_count", 0)) + 1
-
-    input_value = float(source_item.get("price", 0)) + extra_cash
-    target_price = max(1.0, float(target["price"]))
-    raw_chance = (input_value / target_price) * 0.85 * 100.0
-    chance = round(max(5.0, min(80.0, raw_chance)), 1)
-
-    roll = random.uniform(0, 100.0)
-    success = roll <= chance
-
-    won_item = None
-    if success:
-        won_item = make_item_instance(
-            target["name"],
-            target["rarity"],
-            target["price"],
-            source_case_id=source_item.get("case_id") or "standard_ak",
-            source_case_name=source_item.get("case_name") or "Апгрейд",
-        )
-        user["inventory"].append(won_item)
-        register_best_drop(user, won_item, "Апгрейд")
-        push_real_live_drop(
-            user["nickname"],
-            won_item["name"],
-            won_item["rarity"],
-            won_item["price"],
-            won_item["case_id"] or "standard_ak",
-            "Апгрейд",
+        self.inventory.append(new_item)
+        self.save_game()
+        return (
+            True,
+            f"Контракт выполнен! Сумма: {total_sum} ₽ | Диапазон: {min_val}–{max_val} ₽ -> Выпал {reward.name} ({reward.price} ₽).",
         )
 
-    persist_all()
-    return web.json_response({
-        "success": success,
-        "chance": chance,
-        "roll": round(roll, 1),
-        "won_item": won_item,
-        "balance": user["balance"],
-        "inventory": user["inventory"],
-        "stats": user["stats"],
-        "live_feed": LIVE_FEED[:25],
-    })
+
+def print_header(game: CaserrGame) -> None:
+    now = time.time()
+    bonus_rem = max(0.0, BONUS_COOLDOWN_SEC - (now - game.last_bonus_at))
+    bonus_status = f"+{BONUS_AMOUNT} ₽ бонус" if bonus_rem == 0 else f"Бонус через {format_duration(bonus_rem)}"
+    print("
+" + "=" * 62)
+    print(f"CASERR | Баланс: {game.balance} ₽ | Инвентарь: {len(game.inventory)} шт. | {bonus_status}")
+    print("=" * 62)
 
 
-async def handle_contract(request: web.Request) -> web.Response:
-    data = await request.json()
-    uid = str(data.get("uid", "guest"))
-    tg_nick = str(data.get("username") or "")
-    item_ids = data.get("item_ids") or []
-    if not isinstance(item_ids, list) or not (3 <= len(item_ids) <= 10):
-        return web.json_response({"error": "Выбери от 3 до 10 предметов"}, status=400)
-
-    user = get_user(uid, tg_nick)
-    id_to_indices = {}
-    for idx, it in enumerate(user["inventory"]):
-        id_to_indices.setdefault(it.get("id"), []).append(idx)
-
-    chosen_indices = []
-    for iid in item_ids:
-        if not id_to_indices.get(iid):
-            return web.json_response({"error": "Один из предметов не найден в инвентаре"}, status=400)
-        chosen_indices.append(id_to_indices[iid].pop(0))
-
-    chosen_set = set(chosen_indices)
-    total_in = 0.0
-    new_inv = []
-    for idx, it in enumerate(user["inventory"]):
-        if idx in chosen_set:
-            total_in += float(it.get("price", 0))
-        else:
-            new_inv.append(it)
-
-    user["inventory"] = new_inv
-    user["stats"]["contracts_count"] = int(user["stats"].get("contracts_count", 0)) + 1
-    multiplier = random.uniform(0.5, 2.2)
-    out_price = max(10.0, round(total_in * multiplier, 2))
-
-    closest = min(UPGRADE_POOL, key=lambda x: abs(float(x["price"]) - out_price))
-    crafted = make_item_instance(closest["name"], closest["rarity"], out_price, source_case_id="standard_ak", source_case_name="Контракт")
-    user["inventory"].append(crafted)
-    register_best_drop(user, crafted, "Контракт")
-    push_real_live_drop(user["nickname"], crafted["name"], crafted["rarity"], crafted["price"], "standard_ak", "Контракт")
-    persist_all()
-
-    return web.json_response({
-        "crafted": crafted,
-        "total_in": round(total_in, 2),
-        "balance": user["balance"],
-        "inventory": user["inventory"],
-        "stats": user["stats"],
-        "live_feed": LIVE_FEED[:25],
-    })
-
-
-async def handle_sell(request: web.Request) -> web.Response:
-    data = await request.json()
-    uid = str(data.get("uid", "guest"))
-    tg_nick = str(data.get("username") or "")
-    item_id = data.get("item_id")
-    user = get_user(uid, tg_nick)
-    idx = next((i for i, it in enumerate(user["inventory"]) if it.get("id") == item_id), None)
-    if idx is None:
-        return web.json_response({"error": "Предмет не найден"}, status=404)
-    sold = user["inventory"].pop(idx)
-    user["balance"] = round(float(user["balance"]) + float(sold.get("price", 0)), 2)
-    persist_all()
-    return web.json_response({"balance": user["balance"], "inventory": user["inventory"]})
-
-
-async def handle_sell_all(request: web.Request) -> web.Response:
-    data = await request.json()
-    uid = str(data.get("uid", "guest"))
-    tg_nick = str(data.get("username") or "")
-    user = get_user(uid, tg_nick)
-    total = sum(float(it.get("price", 0)) for it in user["inventory"])
-    user["inventory"] = []
-    user["balance"] = round(float(user["balance"]) + total, 2)
-    persist_all()
-    return web.json_response({"balance": user["balance"], "inventory": user["inventory"], "sold_sum": round(total, 2)})
-
-
-async def handle_bonus(request: web.Request) -> web.Response:
-    data = await request.json()
-    uid = str(data.get("uid", "guest"))
-    tg_nick = str(data.get("username") or "")
-    user = get_user(uid, tg_nick)
-    now = int(time.time())
-    cooldown = 86400
-    left = cooldown - (now - int(user.get("last_bonus", 0)))
-    if left > 0:
-        hrs = left // 3600
-        mins = (left % 3600) // 60
-        return web.json_response({
-            "error": f"Бонус раз в 24 часа! Осталось {hrs}ч {mins}м",
-            "left": left,
-        }, status=400)
-    user["last_bonus"] = now
-    user["balance"] = round(float(user["balance"]) + 200.0, 2)
-    persist_all()
-    return web.json_response({"balance": user["balance"], "last_bonus": user["last_bonus"]})
-
-
-@web.middleware
-async def cors_middleware(request: web.Request, handler):
-    if request.method == "OPTIONS":
-        resp = web.Response(status=200)
+def menu_topup(game: CaserrGame) -> None:
+    now = time.time()
+    free_rem = max(0.0, FREE_TOPUP_COOLDOWN_SEC - (now - game.last_free_topup_at))
+    print("
+--- [ПОВЕРХ ВСЕХ ОКОН] Пополнение баланса ---")
+    if free_rem == 0:
+        print(f"1. Просто пополнить (без доната): +{FREE_TOPUP_AMOUNT} ₽ (доступно сейчас)")
     else:
-        resp = await handler(request)
-    resp.headers["Access-Control-Allow-Origin"] = "*"
-    resp.headers["Access-Control-Allow-Methods"] = "GET, POST, OPTIONS"
-    resp.headers["Access-Control-Allow-Headers"] = "Content-Type"
-    return resp
+        print(f"1. Просто пополнить (без доната): недоступно (таймер: {format_duration(free_rem)})")
+    print("2. Пополнить за звёзды (50 ⭐ -> +500 ₽ | 100 ⭐ -> +1200 ₽ | 250 ⭐ -> +3200 ₽ | 500 ⭐ -> +7000 ₽)")
+    print("0. Закрыть окно пополнения")
+
+    choice = input("Выберите действие: ").strip()
+    if choice == "1":
+        _, msg = game.topup_free()
+        print(msg)
+    elif choice == "2":
+        stars_raw = input("Введите пакет звёзд (50 / 100 / 250 / 500): ").strip()
+        if stars_raw.isdigit():
+            _, msg = game.topup_stars(int(stars_raw))
+            print(msg)
+        else:
+            print("Введите корректное число звёзд.")
 
 
-def create_web_app() -> web.Application:
-    app = web.Application(middlewares=[cors_middleware])
-    app.router.add_get("/", handle_index)
-    app.router.add_get("/api/state", handle_state)
-    app.router.add_get("/api/live_feed", handle_live_feed)
-    app.router.add_post("/api/open", handle_open)
-    app.router.add_post("/api/upgrade", handle_upgrade)
-    app.router.add_post("/api/contract", handle_contract)
-    app.router.add_post("/api/sell", handle_sell)
-    app.router.add_post("/api/sell_all", handle_sell_all)
-    app.router.add_post("/api/bonus", handle_bonus)
-    app.router.add_post("/api/promo_check", handle_promo_check)
-    app.router.add_post("/api/stars_topup", handle_stars_topup)
-    app.router.add_post("/api/profile", handle_profile)
-    return app
+def menu_cases(game: CaserrGame) -> None:
+    standard = [c for c in CASES if not c.is_all_in]
+    all_in_list = [c for c in CASES if c.is_all_in]
 
+    print("
+--- Основные кейсы ---")
+    for idx, c in enumerate(standard, 1):
+        print(f"{idx}. {c.name} — {c.price} ₽ ({c.description})")
 
-bot = Bot(token=BOT_TOKEN)
-dp = Dispatcher()
-router = Router()
-dp.include_router(router)
+    print("
+--- Ва-банк ---")
+    for offset, c in enumerate(all_in_list, len(standard) + 1):
+        print(f"{offset}. {c.name} — {c.price} ₽ ({c.description})")
 
-
-START_TEXT = (
-    "🔫 <b>CASERR</b>\n\n"
-    "Крути кейсы и забирай редкий лут в мини-приложении.\n\n"
-    "💥 <b>Свежий дроп</b> — горячие кейсы с топовыми пушками\n"
-    "🏆 <b>Ежедневный квест</b> — зашёл, выполнил условие, забрал бонус\n"
-    "⏱ <b>Турбо-спин</b> — быстрые прокруты без лишних пауз (внутри кейса)\n"
-    "🎲 <b>Ва-банк</b> — крупная ставка на жирный редкий вынос\n"
-    "🧪 <b>Песочница</b> — покрутить и прицениться без лишнего риска\n\n"
-    "Качай баланс, копи редкости и держи серию побед. Погнали!"
-)
-
-
-def build_start_keyboard(selected_mode: str | None = None) -> InlineKeyboardMarkup:
-    base_url = get_public_url()
-    app_url = f"{base_url}?mode={selected_mode}" if selected_mode else base_url
-    return InlineKeyboardMarkup(inline_keyboard=[
-        [InlineKeyboardButton(text="🎰 Открыть CASERR", web_app=WebAppInfo(url=app_url))],
-        [
-            InlineKeyboardButton(text="🏆 Квест дня", callback_data="mode:quest"),
-            InlineKeyboardButton(text="🎲 Ва-банк", callback_data="mode:all_in"),
-        ],
-        [
-            InlineKeyboardButton(text="🧪 Песочница", callback_data="mode:sandbox"),
-        ],
-    ])
-
-
-@router.message(CommandStart())
-async def cmd_start(message: Message) -> None:
-    await message.answer(
-        START_TEXT,
-        reply_markup=build_start_keyboard(),
-        parse_mode="HTML",
-    )
-
-
-@router.callback_query(F.data.startswith("mode:"))
-async def on_mode_callback(callback: CallbackQuery) -> None:
-    mode_key = callback.data.split(":", 1)[1]
-    info = MODES_INFO.get(mode_key)
-    if not info:
-        await callback.answer("Неизвестный режим", show_alert=True)
+    print("0. Назад")
+    sel = input("Выберите номер кейса: ").strip()
+    if not sel.isdigit() or int(sel) == 0:
+        return
+    c_idx = int(sel) - 1
+    if c_idx < 0 or c_idx >= len(CASES):
+        print("Неверный выбор кейса.")
         return
 
-    text = (
-        f"{info['title']}\n\n"
-        f"{info['desc']}\n\n"
-        "Жми кнопку ниже, чтобы запустить режим:"
-    )
-    await callback.message.answer(
-        text,
-        reply_markup=build_start_keyboard(selected_mode=mode_key),
-    )
-    await callback.answer()
+    case = CASES[c_idx]
+    print(f"
+Кейс: {case.name} (Цена: {case.price} ₽)")
+    print("Содержимое кейса:")
+    total_w = sum(i.weight for i in case.items)
+    for item in case.items:
+        pct = (item.weight / total_w) * 100
+        print(f"  - {item.name} | {item.price} ₽ | [{item.rarity}] | Шанс: {pct:.2f}%")
+
+    cnt_raw = input("Сколько открыть (1-10, по умолчанию 1): ").strip()
+    count = int(cnt_raw) if cnt_raw.isdigit() else 1
+    turbo = input("Турбо-спин? (y/н): ").strip().lower() in ("y", "д", "yes", "да", "1")
+
+    ok, msg, dropped = game.open_case(case, count=count, turbo=turbo)
+    print("
+" + msg)
+    if ok and dropped:
+        print("Выпало:")
+        for d in dropped:
+            print(f"  * {d.name} ({d.price} ₽)")
 
 
-@router.pre_checkout_query()
-async def on_pre_checkout(pre_checkout_query: PreCheckoutQuery) -> None:
-    await pre_checkout_query.answer(ok=True)
+def menu_inventory(game: CaserrGame) -> None:
+    while True:
+        total_val = sum(i.price for i in game.inventory)
+        print(f"
+--- Инвентарь (Предметов: {len(game.inventory)} | Сумма: {total_val} ₽) ---")
+        if not game.inventory:
+            print("Инвентарь пуст.")
+            return
+        for idx, item in enumerate(game.inventory, 1):
+            print(f"{idx}. {item.name} — {item.price} ₽ [{item.rarity}]")
+
+        print(f"
+[s <номер>] Продать предмет по номеру | [all] Продать всё ({total_val} ₽) | [0] Назад")
+        cmd = input("Команда: ").strip().lower()
+        if cmd == "0":
+            return
+        if cmd == "all":
+            _, msg = game.sell_all()
+            print(msg)
+        elif cmd.startswith("s "):
+            num_part = cmd.split()[1]
+            if num_part.isdigit():
+                _, msg = game.sell_item_by_index(int(num_part))
+                print(msg)
+            else:
+                print("Укажите номер предмета, например: s 1")
+        else:
+            print("Неизвестная команда.")
 
 
-async def main() -> None:
-    app = create_web_app()
-    runner = web.AppRunner(app)
-    await runner.setup()
-    site = web.TCPSite(runner, "0.0.0.0", PORT)
-    await site.start()
-    logging.info("HTTP-сервер запущен на 0.0.0.0:%s, URL=%s", PORT, get_public_url())
+def menu_upgrade(game: CaserrGame) -> None:
+    if not game.inventory:
+        print("
+Инвентарь пуст — нет предмета для апгрейда.")
+        return
 
-    asyncio.create_task(background_fetch_images())
+    print("
+--- Апгрейд (бегунок) ---")
+    for idx, item in enumerate(game.inventory, 1):
+        print(f"{idx}. {item.name} ({item.price} ₽)")
 
-    try:
-        await dp.start_polling(bot)
-    finally:
-        await runner.cleanup()
-        await bot.session.close()
+    src_raw = input("Номер предмета из инвентаря: ").strip()
+    if not src_raw.isdigit():
+        print("Неверный ввод.")
+        return
+    src_idx = int(src_raw)
+    if src_idx < 1 or src_idx > len(game.inventory):
+        print("Предмет не найден.")
+        return
+
+    print("
+Доступные цели для апгрейда:")
+    for idx, skin in enumerate(ALL_CATALOG, 1):
+        print(f"{idx}. {skin.name} ({skin.price} ₽)")
+
+    tgt_raw = input("Номер желаемого предмета: ").strip()
+    if not tgt_raw.isdigit():
+        print("Неверный ввод.")
+        return
+    tgt_idx = int(tgt_raw) - 1
+    if tgt_idx < 0 or tgt_idx >= len(ALL_CATALOG):
+        print("Цель не найдена.")
+        return
+
+    extra_raw = input("Доплата балансом в ₽ (по умолчанию 0): ").strip()
+    extra_rub = int(extra_raw) if extra_raw.isdigit() else 0
+
+    target = ALL_CATALOG[tgt_idx]
+    chance = game.calc_upgrade_chance(game.inventory[src_idx - 1], target, extra_rub)
+    print(f"Шанс успеха: {chance}% | Цель: {target.name} ({target.price} ₽)")
+
+    confirm = input("Запустить бегунок? (y/н): ").strip().lower()
+    if confirm in ("y", "д", "yes", "да", "1", ""):
+        _, msg = game.run_upgrade_slider(src_idx, target.id, extra_rub)
+        print(msg)
+
+
+def menu_contract(game: CaserrGame) -> None:
+    if len(game.inventory) < 3:
+        print("
+Для контракта нужно минимум 3 предмета в инвентаре.")
+        return
+
+    print("
+--- Контракты обмена (от 3 до 10 предметов) ---")
+    for idx, item in enumerate(game.inventory, 1):
+        print(f"{idx}. {item.name} — {item.price} ₽")
+
+    raw = input("Введите номера предметов через пробел (например: 1 2 3): ").strip()
+    parts = raw.split()
+    if not parts or not all(p.isdigit() for p in parts):
+        print("Введите номера через пробел.")
+        return
+
+    indices = [int(p) for p in parts]
+    valid_sum = sum(game.inventory[i - 1].price for i in set(indices) if 1 <= i <= len(game.inventory))
+    min_v, max_v = game.get_contract_range(valid_sum)
+    print(f"Общая сумма выбранных предметов: {valid_sum} ₽ | Диапазон дропа: {min_v} ₽ — {max_v} ₽")
+
+    _, msg = game.execute_contract(indices)
+    print(msg)
+
+
+def run_cli() -> None:
+    game = CaserrGame()
+    while True:
+        print_header(game)
+        print("1. Кейсы (включая Ва-банк внизу)")
+        print("2. Инвентарь (продать 1 / продать всё)")
+        print("3. Апгрейд (ползунок)")
+        print("4. Контракты")
+        print("5. +200 ₽ бонус (с таймером)")
+        print("6. Пополнить (за звёзды или бесплатно раз в 20 мин)")
+        print("0. Выход")
+
+        choice = input("Выберите пункт: ").strip()
+        if choice == "1":
+            menu_cases(game)
+        elif choice == "2":
+            menu_inventory(game)
+        elif choice == "3":
+            menu_upgrade(game)
+        elif choice == "4":
+            menu_contract(game)
+        elif choice == "5":
+            _, msg = game.claim_bonus()
+            print(msg)
+        elif choice == "6":
+            menu_topup(game)
+        elif choice == "0":
+            game.save_game()
+            print("Сохранение выполнено. До встречи в CASERR!")
+            break
+        else:
+            print("Неизвестный пункт меню.")
 
 
 if __name__ == "__main__":
-    asyncio.run(main())
+    run_cli()
+
+
