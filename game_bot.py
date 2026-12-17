@@ -1,10 +1,9 @@
-
 import json
 import os
 import random
 import time
-from dataclasses import dataclass, field, asdict
-from typing import Dict, List, Optional, Tuple
+from dataclasses import dataclass, asdict
+from typing import Dict, List, Tuple
 
 SAVE_FILE = "caserr_save.json"
 BONUS_AMOUNT = 200
@@ -230,8 +229,7 @@ class CaserrGame:
         self.last_bonus_at = now
         self.balance += BONUS_AMOUNT
         self.save_game()
-        rem = BONUS_COOLDOWN_SEC
-        return True, f"[ВСПЛЫВАЮЩЕЕ ОКНО] Начислено +{BONUS_AMOUNT} ₽! Следующий бонус через: {format_duration(rem)}"
+        return True, f"[ВСПЛЫВАЮЩЕЕ ОКНО] Начислено +{BONUS_AMOUNT} ₽! Следующий бонус через: {format_duration(BONUS_COOLDOWN_SEC)}"
 
     def topup_free(self) -> Tuple[bool, str]:
         now = time.time()
@@ -341,7 +339,6 @@ class CaserrGame:
         self.balance -= extra_rub
         self.inventory.pop(idx)
 
-        # Running slider simulation (0..100%)
         win_zone_end = chance
         roll_pos = round(random.uniform(0.0, 100.0), 1)
         print("
@@ -393,7 +390,6 @@ class CaserrGame:
         total_sum = sum(item.price for item in picked)
         min_val, max_val = self.get_contract_range(total_sum)
 
-        # Remove selected items in reverse index order
         for i in sorted(unique_indices, reverse=True):
             self.inventory.pop(i - 1)
 
@@ -636,5 +632,3 @@ def run_cli() -> None:
 
 if __name__ == "__main__":
     run_cli()
-
-
