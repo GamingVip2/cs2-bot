@@ -24,6 +24,8 @@ BOT_TOKEN = os.getenv("BOT_TOKEN", "").strip()
 PORT = int(os.getenv("PORT", "8080"))
 DB_FILE = "game_db.json"
 CACHE_FILE = "cs2_images_cache.json"
+FREE_TOPUP_AMOUNT = 250.0
+FREE_TOPUP_COOLDOWN = 1200  # 20 минут
 
 DEFAULT_IMG = "https://community.cloudflare.steamstatic.com/economy/image/-9a81dlWLwJ2UUGcVs_nsVtzdOEdtWwKGZZLQHTxDZ7I56KU0Zwwo4NUX4oFJZEHLbXH5ApeO4YmlhxYQknCRvCo04DEVlxkKgpot7H1far1wsLWYS4_4N27iIGCwvLwOq7cqWdQ-sJ02rDH89ytjFHg_hY5aj73ctOQe1c4Zl6F-wK9w-3rg5Dp7ZvKyiFi7yEl5n_fzRaxnElSLrsx0q6J"
 
@@ -134,7 +136,7 @@ MODES_INFO = {
     },
     "all_in": {
         "title": "🎲 Ва-банк",
-        "desc": "Кейсы all-in от 500 ₽: много мусора за 1–10 ₽ и 3 редких предмета разной стоимости.",
+        "desc": "Попытай удачу! Может именно ты окажешься самым везучим и выбьешь дорогой дроп",
     },
     "sandbox": {
         "title": "🧪 Песочница",
@@ -142,77 +144,103 @@ MODES_INFO = {
     },
 }
 
+ALL_IN_TRASH_SKINS = [
+    ("P250 | Sand Dune", "consumer", 1),
+    ("Glock-18 | Groundwater", "consumer", 2),
+    ("MP9 | Sand Dashed", "consumer", 3),
+    ("FAMAS | Colony", "consumer", 4),
+    ("Galil AR | VariCamo", "consumer", 5),
+    ("SG 553 | Waves Perforated", "consumer", 6),
+    ("MAC-10 | Indigo", "consumer", 7),
+    ("Nova | Predator", "consumer", 8),
+    ("UMP-45 | Scorched", "consumer", 9),
+    ("Five-SeveN | Forest Night", "consumer", 10),
+    ("P90 | Sand Spray", "consumer", 3),
+    ("Sawed-Off | Forest DDPAT", "consumer", 6),
+]
+
+
+def build_all_in_items(expensive_items: list) -> list:
+    # Шанс на дорогие предметы (> 500 ₽) выставлен на 0.1 (1 к 1000)
+    exp_chance = 0.1
+    total_exp_chance = exp_chance * len(expensive_items)
+    rem_chance = max(1.0, 100.0 - total_exp_chance)
+    per_trash = rem_chance / len(ALL_IN_TRASH_SKINS)
+
+    items = []
+    for name, rarity, price in ALL_IN_TRASH_SKINS:
+        items.append({"name": name, "rarity": rarity, "price": price, "chance": round(per_trash, 4)})
+    for it in expensive_items:
+        items.append({**it, "chance": exp_chance})
+    return items
+
+
 CASES = [
     {
         "id": "allin_500",
         "name": "Ва-банк: Старт 500",
         "tag": "all_in",
         "price": 500,
-        "items": [
-            {"name": "P250 | Sand Dune", "rarity": "consumer", "price": 2, "chance": 22},
-            {"name": "MP9 | Sand Dashed", "rarity": "consumer", "price": 4, "chance": 20},
-            {"name": "FAMAS | Colony", "rarity": "consumer", "price": 6, "chance": 18},
-            {"name": "Galil AR | VariCamo", "rarity": "consumer", "price": 9, "chance": 16},
-            {"name": "AWP | Atheris", "rarity": "classified", "price": 650, "chance": 12},
-            {"name": "AK-47 | Inheritance", "rarity": "covert", "price": 1450, "chance": 8},
-            {"name": "Karambit | Doppler", "rarity": "knife", "price": 4200, "chance": 4},
-        ],
+        "items": build_all_in_items([
+            {"name": "AWP | Atheris", "rarity": "classified", "price": 650},
+            {"name": "AK-47 | Inheritance", "rarity": "covert", "price": 1450},
+            {"name": "Karambit | Doppler", "rarity": "knife", "price": 4200},
+        ]),
     },
     {
         "id": "allin_900",
         "name": "Ва-банк: Риск 900",
         "tag": "all_in",
         "price": 900,
-        "items": [
-            {"name": "P250 | Sand Dune", "rarity": "consumer", "price": 1, "chance": 22},
-            {"name": "Glock-18 | Groundwater", "rarity": "consumer", "price": 3, "chance": 20},
-            {"name": "SG 553 | Waves Perforated", "rarity": "consumer", "price": 7, "chance": 18},
-            {"name": "MAC-10 | Indigo", "rarity": "consumer", "price": 10, "chance": 16},
-            {"name": "M4A1-S | Printstream", "rarity": "covert", "price": 1200, "chance": 12},
-            {"name": "AWP | Asiimov", "rarity": "covert", "price": 2300, "chance": 8},
-            {"name": "Butterfly Knife | Fade", "rarity": "knife", "price": 6800, "chance": 4},
-        ],
+        "items": build_all_in_items([
+            {"name": "M4A1-S | Printstream", "rarity": "covert", "price": 1200},
+            {"name": "AWP | Asiimov", "rarity": "covert", "price": 2300},
+            {"name": "Butterfly Knife | Fade", "rarity": "knife", "price": 6800},
+        ]),
     },
     {
         "id": "allin_1500",
         "name": "Ва-банк: Вынос 1500",
         "tag": "all_in",
         "price": 1500,
-        "items": [
-            {"name": "P250 | Sand Dune", "rarity": "consumer", "price": 2, "chance": 21},
-            {"name": "MP9 | Sand Dashed", "rarity": "consumer", "price": 5, "chance": 19},
-            {"name": "FAMAS | Colony", "rarity": "consumer", "price": 8, "chance": 18},
-            {"name": "MAC-10 | Indigo", "rarity": "consumer", "price": 10, "chance": 18},
-            {"name": "AWP | Neo-Noir", "rarity": "classified", "price": 1800, "chance": 11},
-            {"name": "AK-47 | Wild Lotus", "rarity": "covert", "price": 4500, "chance": 8},
-            {"name": "M9 Bayonet | Lore", "rarity": "knife", "price": 9200, "chance": 5},
-        ],
+        "items": build_all_in_items([
+            {"name": "AWP | Neo-Noir", "rarity": "classified", "price": 1800},
+            {"name": "AK-47 | Wild Lotus", "rarity": "covert", "price": 4500},
+            {"name": "M9 Bayonet | Lore", "rarity": "knife", "price": 9200},
+        ]),
     },
     {
         "id": "allin_3000",
         "name": "Ва-банк: Бездна 3000",
         "tag": "all_in",
         "price": 3000,
-        "items": [
-            {"name": "P250 | Sand Dune", "rarity": "consumer", "price": 1, "chance": 20},
-            {"name": "Glock-18 | Groundwater", "rarity": "consumer", "price": 4, "chance": 20},
-            {"name": "SG 553 | Waves Perforated", "rarity": "consumer", "price": 7, "chance": 18},
-            {"name": "MAC-10 | Indigo", "rarity": "consumer", "price": 10, "chance": 18},
-            {"name": "AWP | Asiimov", "rarity": "covert", "price": 3600, "chance": 11},
-            {"name": "Karambit | Gamma Doppler", "rarity": "knife", "price": 8500, "chance": 8},
-            {"name": "Sport Gloves | Pandora's Box", "rarity": "knife", "price": 15500, "chance": 5},
-        ],
+        "items": build_all_in_items([
+            {"name": "AWP | Asiimov", "rarity": "covert", "price": 3600},
+            {"name": "Karambit | Gamma Doppler", "rarity": "knife", "price": 8500},
+            {"name": "Sport Gloves | Pandora's Box", "rarity": "knife", "price": 15500},
+        ]),
     },
     {
         "id": "standard_ak",
         "name": "Калашников кейс",
         "tag": "classic",
-        "price": 600,
+        "price": 650,
         "items": [
-            {"name": "AK-47 | Slate", "rarity": "restricted", "price": 320, "chance": 36},
-            {"name": "AK-47 | Redline", "rarity": "classified", "price": 750, "chance": 32},
-            {"name": "AK-47 | Inheritance", "rarity": "covert", "price": 1650, "chance": 22},
-            {"name": "AK-47 | Wild Lotus", "rarity": "covert", "price": 4800, "chance": 10},
+            {"name": "AK-47 | Safari Mesh", "rarity": "consumer", "price": 120, "chance": 10},
+            {"name": "AK-47 | Slate", "rarity": "restricted", "price": 320, "chance": 11},
+            {"name": "AK-47 | Emerald Pinstripe", "rarity": "restricted", "price": 390, "chance": 10},
+            {"name": "AK-47 | Phantom Disruptor", "rarity": "classified", "price": 540, "chance": 9},
+            {"name": "AK-47 | Redline", "rarity": "classified", "price": 750, "chance": 9},
+            {"name": "AK-47 | Neon Rider", "rarity": "covert", "price": 1150, "chance": 8},
+            {"name": "AK-47 | Empress", "rarity": "covert", "price": 1350, "chance": 7},
+            {"name": "AK-47 | Asiimov", "rarity": "covert", "price": 1480, "chance": 7},
+            {"name": "AK-47 | Inheritance", "rarity": "covert", "price": 1650, "chance": 6},
+            {"name": "AK-47 | Bloodsport", "rarity": "covert", "price": 1950, "chance": 6},
+            {"name": "AK-47 | Vulcan", "rarity": "covert", "price": 2600, "chance": 5},
+            {"name": "AK-47 | Fuel Injector", "rarity": "covert", "price": 2900, "chance": 4},
+            {"name": "AK-47 | Fire Serpent", "rarity": "covert", "price": 4200, "chance": 3},
+            {"name": "AK-47 | Wild Lotus", "rarity": "covert", "price": 4800, "chance": 2.5},
+            {"name": "AK-47 | Gold Arabesque", "rarity": "covert", "price": 5900, "chance": 1.5},
         ],
     },
     {
@@ -221,10 +249,22 @@ CASES = [
         "tag": "classic",
         "price": 750,
         "items": [
-            {"name": "AWP | Atheris", "rarity": "classified", "price": 450, "chance": 38},
-            {"name": "AWP | Neo-Noir", "rarity": "classified", "price": 820, "chance": 30},
-            {"name": "AWP | Asiimov", "rarity": "covert", "price": 2100, "chance": 22},
-            {"name": "AWP | Gungnir", "rarity": "covert", "price": 6400, "chance": 10},
+            {"name": "SSG 08 | Abyss", "rarity": "consumer", "price": 110, "chance": 12},
+            {"name": "SCAR-20 | Cyrex", "rarity": "restricted", "price": 240, "chance": 11},
+            {"name": "G3SG1 | Flux", "rarity": "classified", "price": 360, "chance": 10},
+            {"name": "SSG 08 | Blood in the Water", "rarity": "covert", "price": 920, "chance": 10},
+            {"name": "AWP | Atheris", "rarity": "classified", "price": 450, "chance": 11},
+            {"name": "AWP | Mortis", "rarity": "classified", "price": 580, "chance": 9},
+            {"name": "AWP | Neo-Noir", "rarity": "classified", "price": 820, "chance": 8},
+            {"name": "AWP | Wildfire", "rarity": "covert", "price": 1450, "chance": 7},
+            {"name": "AWP | Containment Breach", "rarity": "covert", "price": 1750, "chance": 5},
+            {"name": "AWP | Asiimov", "rarity": "covert", "price": 2100, "chance": 4},
+            {"name": "AWP | Chrome Cannon", "rarity": "covert", "price": 2400, "chance": 3},
+            {"name": "AWP | Lightning Strike", "rarity": "covert", "price": 3200, "chance": 2.5},
+            {"name": "AWP | The Prince", "rarity": "covert", "price": 4900, "chance": 2},
+            {"name": "AWP | Desert Hydra", "rarity": "covert", "price": 5800, "chance": 1.5},
+            {"name": "AWP | Dragon Lore", "rarity": "covert", "price": 8900, "chance": 1},
+            {"name": "AWP | Gungnir", "rarity": "covert", "price": 6400, "chance": 1},
         ],
     },
     {
@@ -233,9 +273,11 @@ CASES = [
         "tag": "classic",
         "price": 650,
         "items": [
-            {"name": "USP-S | Neo-Noir", "rarity": "classified", "price": 380, "chance": 38},
-            {"name": "MP9 | Starlight Protector", "rarity": "classified", "price": 520, "chance": 32},
-            {"name": "M4A1-S | Printstream", "rarity": "covert", "price": 1550, "chance": 21},
+            {"name": "USP-S | Neo-Noir", "rarity": "classified", "price": 380, "chance": 24},
+            {"name": "MP9 | Starlight Protector", "rarity": "classified", "price": 520, "chance": 22},
+            {"name": "Glock-18 | Vogue", "rarity": "restricted", "price": 290, "chance": 18},
+            {"name": "M4A4 | Temukau", "rarity": "covert", "price": 1280, "chance": 14},
+            {"name": "M4A1-S | Printstream", "rarity": "covert", "price": 1550, "chance": 13},
             {"name": "Karambit | Doppler", "rarity": "knife", "price": 4400, "chance": 9},
         ],
     },
@@ -245,18 +287,37 @@ CASES = [
         "tag": "classic",
         "price": 2000,
         "items": [
-            {"name": "Karambit | Doppler", "rarity": "knife", "price": 4400, "chance": 40},
-            {"name": "M9 Bayonet | Lore", "rarity": "knife", "price": 6200, "chance": 30},
-            {"name": "Butterfly Knife | Fade", "rarity": "knife", "price": 7500, "chance": 20},
-            {"name": "Karambit | Gamma Doppler", "rarity": "knife", "price": 9800, "chance": 10},
+            {"name": "Falchion Knife | Slaughter", "rarity": "knife", "price": 2400, "chance": 22},
+            {"name": "Flip Knife | Tiger Tooth", "rarity": "knife", "price": 3300, "chance": 18},
+            {"name": "Karambit | Doppler", "rarity": "knife", "price": 4400, "chance": 18},
+            {"name": "M9 Bayonet | Lore", "rarity": "knife", "price": 6200, "chance": 15},
+            {"name": "Butterfly Knife | Fade", "rarity": "knife", "price": 7500, "chance": 12},
+            {"name": "Karambit | Gamma Doppler", "rarity": "knife", "price": 9800, "chance": 9},
+            {"name": "Sport Gloves | Vice", "rarity": "knife", "price": 12400, "chance": 6},
+        ],
+    },
+    {
+        "id": "standard_rifles_mix",
+        "name": "Штурмовой арсенал",
+        "tag": "classic",
+        "price": 800,
+        "items": [
+            {"name": "M4A4 | Desolate Space", "rarity": "classified", "price": 460, "chance": 25},
+            {"name": "AUG | Chameleon", "rarity": "restricted", "price": 280, "chance": 22},
+            {"name": "SG 553 | Integrale", "rarity": "classified", "price": 690, "chance": 18},
+            {"name": "M4A1-S | Nightmare", "rarity": "classified", "price": 880, "chance": 16},
+            {"name": "M4A4 | Howl", "rarity": "covert", "price": 7800, "chance": 5},
+            {"name": "M4A1-S | Welcome to the Jungle", "rarity": "covert", "price": 5400, "chance": 14},
         ],
     },
 ]
 
 UPGRADE_POOL = [
-    {"name": "P250 | Sand Dune", "rarity": "consumer", "price": 2},
-    {"name": "MP9 | Sand Dashed", "rarity": "consumer", "price": 5},
-    {"name": "MAC-10 | Indigo", "rarity": "consumer", "price": 10},
+    {"name": "P250 | Sand Dune", "rarity": "consumer", "price": 1},
+    {"name": "Glock-18 | Groundwater", "rarity": "consumer", "price": 2},
+    {"name": "MP9 | Sand Dashed", "rarity": "consumer", "price": 3},
+    {"name": "MAC-10 | Indigo", "rarity": "consumer", "price": 7},
+    {"name": "AK-47 | Safari Mesh", "rarity": "consumer", "price": 120},
     {"name": "AK-47 | Slate", "rarity": "restricted", "price": 320},
     {"name": "USP-S | Neo-Noir", "rarity": "classified", "price": 380},
     {"name": "AWP | Atheris", "rarity": "classified", "price": 450},
@@ -300,6 +361,7 @@ def get_user(uid, tg_username: str = "") -> dict:
             "balance": 1000.0,
             "inventory": [],
             "last_bonus": 0,
+            "last_free_topup": 0,
             "quest_opens": 0,
             "quest_claimed": False,
             "trade_url": "",
@@ -319,6 +381,7 @@ def get_user(uid, tg_username: str = "") -> dict:
     u.setdefault("balance", 1000.0)
     u.setdefault("inventory", [])
     u.setdefault("last_bonus", 0)
+    u.setdefault("last_free_topup", 0)
     u.setdefault("quest_opens", 0)
     u.setdefault("quest_claimed", False)
     u.setdefault("trade_url", "")
@@ -399,7 +462,7 @@ def pick_weighted(items: list) -> dict:
 
 def make_item_instance(name: str, rarity: str, price: float, source_case_id: str = "", source_case_name: str = "", salt: int = 0) -> dict:
     return {
-        "id": f"{int(time.time() * 1000)}_{salt}_{random.randint(100, 999)}",
+        "id": f"{int(time.time() * 1000)}_{salt}_{random.randint(1000, 9999)}",
         "name": name,
         "rarity": rarity,
         "price": round(float(price), 2),
@@ -443,6 +506,9 @@ async def handle_state(request: web.Request) -> web.Response:
         "balance": round(float(user["balance"]), 2),
         "inventory": user["inventory"],
         "last_bonus": user["last_bonus"],
+        "last_free_topup": user["last_free_topup"],
+        "free_topup_cooldown": FREE_TOPUP_COOLDOWN,
+        "free_topup_amount": FREE_TOPUP_AMOUNT,
         "quest_opens": user["quest_opens"],
         "quest_claimed": user["quest_claimed"],
         "trade_url": user["trade_url"],
@@ -466,6 +532,33 @@ async def handle_live_feed(request: web.Request) -> web.Response:
     return web.json_response({"live_feed": LIVE_FEED[:25]})
 
 
+async def handle_free_topup(request: web.Request) -> web.Response:
+    data = await request.json()
+    uid = str(data.get("uid", "guest"))
+    tg_nick = str(data.get("username") or "")
+    user = get_user(uid, tg_nick)
+    now = int(time.time())
+    last_ft = int(user.get("last_free_topup", 0))
+    left = FREE_TOPUP_COOLDOWN - (now - last_ft)
+    if left > 0:
+        mins = left // 60
+        secs = left % 60
+        return web.json_response({
+            "error": f"Бесплатное пополнение доступно раз в 20 минут! Осталось {mins}м {secs:02d}с",
+            "left": left,
+            "last_free_topup": last_ft,
+        }, status=400)
+    user["last_free_topup"] = now
+    user["balance"] = round(float(user["balance"]) + FREE_TOPUP_AMOUNT, 2)
+    persist_all()
+    return web.json_response({
+        "ok": True,
+        "added_rub": FREE_TOPUP_AMOUNT,
+        "balance": user["balance"],
+        "last_free_topup": user["last_free_topup"],
+    })
+
+
 async def handle_promo_check(request: web.Request) -> web.Response:
     data = await request.json()
     uid = str(data.get("uid", "guest"))
@@ -487,7 +580,6 @@ async def handle_promo_check(request: web.Request) -> web.Response:
 
 
 async def handle_stars_invoice_link(request: web.Request) -> web.Response:
-    """Создаёт реальный счёт в Telegram Stars (валюта XTR) через bot.create_invoice_link."""
     data = await request.json()
     uid = str(data.get("uid", "guest"))
     tg_nick = str(data.get("username") or "")
@@ -550,7 +642,6 @@ async def handle_stars_invoice_link(request: web.Request) -> web.Response:
 
 
 async def handle_stars_topup(request: web.Request) -> web.Response:
-    """Резервный endpoint прямого зачисления (если открыто вне Telegram Mini App)."""
     data = await request.json()
     uid = str(data.get("uid", "guest"))
     tg_nick = str(data.get("username") or "")
@@ -696,12 +787,12 @@ async def handle_upgrade(request: web.Request) -> web.Response:
     data = await request.json()
     uid = str(data.get("uid", "guest"))
     tg_nick = str(data.get("username") or "")
-    item_id = data.get("item_id")
-    target_name = data.get("target_name")
+    item_id = str(data.get("item_id") or "")
+    target_name = str(data.get("target_name") or "")
     extra_cash = max(0.0, float(data.get("extra_cash", 0) or 0))
 
     user = get_user(uid, tg_nick)
-    idx = next((i for i, it in enumerate(user["inventory"]) if it.get("id") == item_id), None)
+    idx = next((i for i, it in enumerate(user["inventory"]) if str(it.get("id")) == item_id), None)
     if idx is None:
         return web.json_response({"error": "Предмет для апгрейда не найден"}, status=404)
 
@@ -709,7 +800,7 @@ async def handle_upgrade(request: web.Request) -> web.Response:
     if not target:
         return web.json_response({"error": "Целевой предмет не найден"}, status=400)
 
-    if user["balance"] < extra_cash:
+    if float(user["balance"]) < extra_cash:
         return web.json_response({"error": "Недостаточно баланса для доплаты"}, status=400)
 
     source_item = user["inventory"].pop(idx)
@@ -721,7 +812,7 @@ async def handle_upgrade(request: web.Request) -> web.Response:
     raw_chance = (input_value / target_price) * 0.85 * 100.0
     chance = round(max(5.0, min(80.0, raw_chance)), 1)
 
-    roll = random.uniform(0, 100.0)
+    roll = round(random.uniform(0, 100.0), 1)
     success = roll <= chance
 
     won_item = None
@@ -748,7 +839,7 @@ async def handle_upgrade(request: web.Request) -> web.Response:
     return web.json_response({
         "success": success,
         "chance": chance,
-        "roll": round(roll, 1),
+        "roll": roll,
         "won_item": won_item,
         "balance": user["balance"],
         "inventory": user["inventory"],
@@ -768,13 +859,14 @@ async def handle_contract(request: web.Request) -> web.Response:
     user = get_user(uid, tg_nick)
     id_to_indices = {}
     for idx, it in enumerate(user["inventory"]):
-        id_to_indices.setdefault(it.get("id"), []).append(idx)
+        id_to_indices.setdefault(str(it.get("id")), []).append(idx)
 
     chosen_indices = []
     for iid in item_ids:
-        if not id_to_indices.get(iid):
+        key_id = str(iid)
+        if not id_to_indices.get(key_id):
             return web.json_response({"error": "Один из предметов не найден в инвентаре"}, status=400)
-        chosen_indices.append(id_to_indices[iid].pop(0))
+        chosen_indices.append(id_to_indices[key_id].pop(0))
 
     chosen_set = set(chosen_indices)
     total_in = 0.0
@@ -787,19 +879,36 @@ async def handle_contract(request: web.Request) -> web.Response:
 
     user["inventory"] = new_inv
     user["stats"]["contracts_count"] = int(user["stats"].get("contracts_count", 0)) + 1
-    multiplier = random.uniform(0.5, 2.2)
-    out_price = max(10.0, round(total_in * multiplier, 2))
+
+    min_out = max(1.0, round(total_in * 0.5, 2))
+    max_out = max(min_out + 1.0, round(total_in * 2.2, 2))
+    out_price = round(random.uniform(min_out, max_out), 2)
 
     closest = min(UPGRADE_POOL, key=lambda x: abs(float(x["price"]) - out_price))
-    crafted = make_item_instance(closest["name"], closest["rarity"], out_price, source_case_id="standard_ak", source_case_name="Контракт")
+    crafted = make_item_instance(
+        closest["name"],
+        closest["rarity"],
+        out_price,
+        source_case_id="standard_ak",
+        source_case_name="Контракт",
+    )
     user["inventory"].append(crafted)
     register_best_drop(user, crafted, "Контракт")
-    push_real_live_drop(user["nickname"], crafted["name"], crafted["rarity"], crafted["price"], "standard_ak", "Контракт")
+    push_real_live_drop(
+        user["nickname"],
+        crafted["name"],
+        crafted["rarity"],
+        crafted["price"],
+        "standard_ak",
+        "Контракт",
+    )
     persist_all()
 
     return web.json_response({
         "crafted": crafted,
         "total_in": round(total_in, 2),
+        "range_min": min_out,
+        "range_max": max_out,
         "balance": user["balance"],
         "inventory": user["inventory"],
         "stats": user["stats"],
@@ -811,9 +920,9 @@ async def handle_sell(request: web.Request) -> web.Response:
     data = await request.json()
     uid = str(data.get("uid", "guest"))
     tg_nick = str(data.get("username") or "")
-    item_id = data.get("item_id")
+    item_id = str(data.get("item_id") or "")
     user = get_user(uid, tg_nick)
-    idx = next((i for i, it in enumerate(user["inventory"]) if it.get("id") == item_id), None)
+    idx = next((i for i, it in enumerate(user["inventory"]) if str(it.get("id")) == item_id), None)
     if idx is None:
         return web.json_response({"error": "Предмет не найден"}, status=404)
     sold = user["inventory"].pop(idx)
@@ -841,13 +950,13 @@ async def handle_bonus(request: web.Request) -> web.Response:
     user = get_user(uid, tg_nick)
     now = int(time.time())
     cooldown = 86400
-    left = cooldown - (now - int(user.get("last_bonus", 0)))
+    last_b = int(user.get("last_bonus", 0))
+    left = cooldown - (now - last_b)
     if left > 0:
-        hrs = left // 3600
-        mins = (left % 3600) // 60
         return web.json_response({
-            "error": f"Бонус раз в 24 часа! Осталось {hrs}ч {mins}м",
+            "error": "Бонус уже получен",
             "left": left,
+            "last_bonus": last_b,
         }, status=400)
     user["last_bonus"] = now
     user["balance"] = round(float(user["balance"]) + 200.0, 2)
@@ -878,6 +987,7 @@ def create_web_app() -> web.Application:
     app.router.add_post("/api/sell", handle_sell)
     app.router.add_post("/api/sell_all", handle_sell_all)
     app.router.add_post("/api/bonus", handle_bonus)
+    app.router.add_post("/api/free_topup", handle_free_topup)
     app.router.add_post("/api/promo_check", handle_promo_check)
     app.router.add_post("/api/stars_invoice_link", handle_stars_invoice_link)
     app.router.add_post("/api/stars_topup", handle_stars_topup)
@@ -896,7 +1006,7 @@ START_TEXT = (
     "Крути кейсы и забирай редкий лут в мини-приложении.\n\n"
     "🏆 <b>Ежедневный квест</b> — зашёл, выполнил условие, забрал бонус\n"
     "⏱ <b>Турбо-спин</b> — быстрые прокруты без лишних пауз (внутри кейса)\n"
-    "🎲 <b>Ва-банк</b> — крупная ставка на жирный редкий вынос\n"
+    "🎲 <b>Ва-банк</b> — Попытай удачу! Может именно ты окажешься самым везучим и выбьешь дорогой дроп\n"
     "🧪 <b>Песочница</b> — покрутить и прицениться без лишнего риска\n\n"
     "Качай баланс, копи редкости и держи серию побед. Погнали!"
 )
@@ -912,7 +1022,7 @@ def build_start_keyboard(selected_mode: str | None = None) -> InlineKeyboardMark
             InlineKeyboardButton(text="🎲 Ва-банк", callback_data="mode:all_in"),
         ],
         [
-            InlineKeyboardButton(text="⭐ Пополнить за звёзды", callback_data="stars_menu"),
+            InlineKeyboardButton(text="💳 Пополнить", callback_data="stars_menu"),
             InlineKeyboardButton(text="🧪 Песочница", callback_data="mode:sandbox"),
         ],
     ])
