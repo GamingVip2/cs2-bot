@@ -16,7 +16,7 @@ from aiogram.types import (
     LabeledPrice,
     PreCheckoutQuery,
 )
-from aiogram.filters import CommandStart
+from aiogram.filters import CommandStart, CommandObject
 
 logging.basicConfig(level=logging.INFO)
 
@@ -26,11 +26,14 @@ DB_FILE = "game_db.json"
 CACHE_FILE = "cs2_images_cache.json"
 FREE_TOPUP_AMOUNT = 250.0
 FREE_TOPUP_COOLDOWN = 1200  # 20 минут
+REFERRAL_REWARD = 1000.0
 
 DEFAULT_IMG = "https://community.cloudflare.steamstatic.com/economy/image/-9a81dlWLwJ2UUGcVs_nsVtzdOEdtWwKGZZLQHTxDZ7I56KU0Zwwo4NUX4oFJZEHLbXH5ApeO4YmlhxYQknCRvCo04DEVlxkKgpot7H1far1wsLWYS4_4N27iIGCwvLwOq7cqWdQ-sJ02rDH89ytjFHg_hY5aj73ctOQe1c4Zl6F-wK9w-3rg5Dp7ZvKyiFi7yEl5n_fzRaxnElSLrsx0q6J"
 
 if not BOT_TOKEN:
     raise RuntimeError("Не задана переменная окружения BOT_TOKEN! Добавь её в переменные окружения хостинга.")
+
+BOT_USERNAME: str = ""
 
 
 def get_public_url() -> str:
@@ -38,6 +41,13 @@ def get_public_url() -> str:
     if env_url:
         return env_url
     return f"http://127.0.0.1:{PORT}"
+
+
+def build_ref_link(uid: str) -> str:
+    clean_uid = str(uid).strip()
+    if BOT_USERNAME:
+        return f"https://t.me/{BOT_USERNAME}?start=ref_{clean_uid}"
+    return f"{get_public_url()}?ref={clean_uid}"
 
 
 def load_json_safe(path: str, default: dict) -> dict:
@@ -352,9 +362,10 @@ def push_real_live_drop(player_label: str, name: str, rarity: str, price: float,
     del LIVE_FEED[40:]
 
 
-def get_user(uid, tg_username: str = "") -> dict:
+def get_user(uid, tg_username: str = "", is_new_out: list | None = None) -> dict:
     key = str(uid)
     clean_nick = tg_username.lstrip("@").strip()[:32] if tg_username else ""
+    created_now = False
     if key not in DB:
         DB[key] = {
             "nickname": clean_nick or (f"User_{key[-4:]}" if len(key) >= 4 else f"User_{key}"),
@@ -366,6 +377,9 @@ def get_user(uid, tg_username: str = "") -> dict:
             "quest_claimed": False,
             "trade_url": "",
             "email": "",
+            "referred_by": "",
+            "referrals_count": 0,
+            "referral_earned": 0.0,
             "stats": {
                 "opened_cases": 0,
                 "upgrades_count": 0,
@@ -373,7 +387,10 @@ def get_user(uid, tg_username: str = "") -> dict:
                 "best_drop": None,
             },
         }
+        created_now = True
         persist_all()
+    if is_new_out is not None:
+        is_new_out.append(created_now)
     u = DB[key]
     if clean_nick:
         u["nickname"] = clean_nick
@@ -386,12 +403,34 @@ def get_user(uid, tg_username: str = "") -> dict:
     u.setdefault("quest_claimed", False)
     u.setdefault("trade_url", "")
     u.setdefault("email", "")
+    u.setdefault("referred_by", "")
+    u.setdefault("referrals_count", 0)
+    u.setdefault("referral_earned", 0.0)
     st = u.setdefault("stats", {})
     st.setdefault("opened_cases", 0)
     st.setdefault("upgrades_count", 0)
     st.setdefault("contracts_count", 0)
     st.setdefault("best_drop", None)
     return u
+
+
+def apply_referral_if_eligible(invited_uid: str, inviter_uid: str, is_new_user: bool) -> bool:
+    inv_key = str(invited_uid).strip()
+    ref_key = str(inviter_uid).strip()
+    if not inv_key or not ref_key or inv_key == ref_key or not is_new_user:
+        return False
+    if ref_key not in DB:
+        return False
+    invited_user = get_user(inv_key)
+    if invited_user.get("referred_by"):
+        return False
+    inviter_user = get_user(ref_key)
+    invited_user["referred_by"] = ref_key
+    inviter_user["referrals_count"] = int(inviter_user.get("referrals_count", 0)) + 1
+    inviter_user["referral_earned"] = round(float(inviter_user.get("referral_earned", 0.0)) + REFERRAL_REWARD, 2)
+    inviter_user["balance"] = round(float(inviter_user.get("balance", 0.0)) + REFERRAL_REWARD, 2)
+    persist_all()
+    return True
 
 
 def register_best_drop(user: dict, item: dict, source_label: str) -> None:
@@ -498,7 +537,13 @@ async def handle_index(request: web.Request) -> web.Response:
 async def handle_state(request: web.Request) -> web.Response:
     uid = request.query.get("uid", "guest")
     tg_nick = request.query.get("username", "")
-    user = get_user(uid, tg_nick)
+    ref_param = str(request.query.get("ref") or "").strip()
+    created_flag: list[bool] = []
+    user = get_user(uid, tg_nick, created_flag)
+    if ref_param.startswith("ref_"):
+        ref_param = ref_param[4:]
+    if ref_param and created_flag and created_flag[0]:
+        apply_referral_if_eligible(uid, ref_param, True)
     promo = ensure_promo_active()
     return web.json_response({
         "uid": str(uid),
@@ -509,6 +554,10 @@ async def handle_state(request: web.Request) -> web.Response:
         "last_free_topup": user["last_free_topup"],
         "free_topup_cooldown": FREE_TOPUP_COOLDOWN,
         "free_topup_amount": FREE_TOPUP_AMOUNT,
+        "referral_reward": REFERRAL_REWARD,
+        "ref_link": build_ref_link(uid),
+        "referrals_count": int(user.get("referrals_count", 0)),
+        "referral_earned": round(float(user.get("referral_earned", 0.0)), 2),
         "quest_opens": user["quest_opens"],
         "quest_claimed": user["quest_claimed"],
         "trade_url": user["trade_url"],
@@ -1007,7 +1056,8 @@ START_TEXT = (
     "🏆 <b>Ежедневный квест</b> — зашёл, выполнил условие, забрал бонус\n"
     "⏱ <b>Турбо-спин</b> — быстрые прокруты без лишних пауз (внутри кейса)\n"
     "🎲 <b>Ва-банк</b> — Попытай удачу! Может именно ты окажешься самым везучим и выбьешь дорогой дроп\n"
-    "🧪 <b>Песочница</b> — покрутить и прицениться без лишнего риска\n\n"
+    "🧪 <b>Песочница</b> — покрутить и прицениться без лишнего риска\n"
+    "🤝 <b>Рефералы</b> — +1000 ₽ за каждого приглашённого друга\n\n"
     "Качай баланс, копи редкости и держи серию побед. Погнали!"
 )
 
@@ -1064,7 +1114,26 @@ async def send_stars_invoice_message(chat_id: int, stars: int, code_input: str =
 
 
 @router.message(CommandStart())
-async def cmd_start(message: Message) -> None:
+async def cmd_start(message: Message, command: CommandObject | None = None) -> None:
+    uid = str(message.from_user.id)
+    tg_nick = message.from_user.username or message.from_user.first_name or ""
+    created_flag: list[bool] = []
+    get_user(uid, tg_nick, created_flag)
+
+    args = (command.args or "").strip() if command else ""
+    if args.startswith("ref_"):
+        inviter_uid = args[4:].strip()
+        awarded = apply_referral_if_eligible(uid, inviter_uid, bool(created_flag and created_flag[0]))
+        if awarded:
+            try:
+                await bot.send_message(
+                    int(inviter_uid),
+                    f"🎉 По твоей реферальной ссылке зарегистрировался новый игрок! Тебе начислено <b>+{REFERRAL_REWARD:.0f} ₽</b>.",
+                    parse_mode="HTML",
+                )
+            except Exception:
+                pass
+
     await message.answer(
         START_TEXT,
         reply_markup=build_start_keyboard(),
@@ -1166,12 +1235,16 @@ async def on_successful_payment(message: Message) -> None:
 
 
 async def main() -> None:
+    global BOT_USERNAME
+    me = await bot.get_me()
+    BOT_USERNAME = (me.username or "").strip()
+
     app = create_web_app()
     runner = web.AppRunner(app)
     await runner.setup()
     site = web.TCPSite(runner, "0.0.0.0", PORT)
     await site.start()
-    logging.info("HTTP-сервер запущен на 0.0.0.0:%s, URL=%s", PORT, get_public_url())
+    logging.info("HTTP-сервер запущен на 0.0.0.0:%s, URL=%s, bot=@%s", PORT, get_public_url(), BOT_USERNAME)
 
     asyncio.create_task(background_fetch_images())
 
